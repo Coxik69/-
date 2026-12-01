@@ -1,0 +1,539 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace SoundCloudNeon
+{
+    public sealed class MainForm : Form
+    {
+        const int RESIZE_GRIP = 6;
+        const string START_URL = "https://soundcloud.com/discover";
+
+        readonly WebView2 web = new WebView2();
+        readonly TitleBar bar = new TitleBar();
+        readonly string assetsDir;
+        readonly string dataDir;
+        readonly bool autoMode;
+        readonly string startUrl;
+        readonly bool noPlay;
+
+        string cssText = "";
+        string jsText = "";
+        string scriptId;
+
+        public MainForm(bool auto, string url, bool noPlay)
+        {
+            autoMode = auto;
+            this.noPlay = noPlay;
+            startUrl = string.IsNullOrWhiteSpace(url) ? START_URL : url;
+
+            assetsDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets");
+            dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SoundCloudNeon");
+
+            Text = "SoundCloud Neon";
+            FormBorderStyle = FormBorderStyle.None;
+            BackColor = Color.FromArgb(5, 3, 10);
+            StartPosition = FormStartPosition.CenterScreen;
+            MinimumSize = new Size(960, 620);
+            Size = new Size(1440, 900);
+            Padding = new Padding(RESIZE_GRIP);
+            DoubleBuffered = true;
+            KeyPreview = true;
+            Icon = AppIcon.Create();
+
+            BuildUi();
+            LoadThemeFiles();
+        }
+
+        void BuildUi()
+        {
+            web.Dock = DockStyle.Fill;
+            web.DefaultBackgroundColor = Color.FromArgb(6, 4, 12);
+            web.AllowExternalDrop = false;
+            try { web.ZoomFactor = 1.0; } catch { }
+
+            bar.Dock = DockStyle.Top;
+
+            Controls.Add(web);
+            Controls.Add(bar);
+            bar.BringToFront();
+
+            bar.Min.Click += (s, e) => WindowState = FormWindowState.Minimized;
+            bar.Max.Click += (s, e) => ToggleMaximize();
+            bar.Close.Click += (s, e) => Close();
+            bar.MouseDoubleClick += (s, e) => { if (e.Button == MouseButtons.Left) ToggleMaximize(); };
+
+            foreach (Control c in new Control[] { bar, bar.Brand, bar.Badge, bar.Track, bar.Sub, bar.Bars })
+            {
+                if (c == bar) continue;
+                c.MouseDown += DragWindow;
+                c.MouseDoubleClick += (s, e) => { if (e.Button == MouseButtons.Left) ToggleMaximize(); };
+            }
+            bar.MouseDown += DragWindow;
+
+            KeyDown += OnKeyDown;
+        }
+
+        void ToggleMaximize()
+        {
+            WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+            bar.Max.ButtonKind = WindowState == FormWindowState.Maximized ? CaptionButton.Kind.Restore : CaptionButton.Kind.Maximize;
+            bar.Max.Invalidate();
+        }
+
+        void DragWindow(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) return;
+            if (e.Clicks == 2) return;
+            Native.ReleaseCapture();
+            Native.SendMessage(Handle, Native.WM_NCLBUTTONDOWN, (IntPtr)Native.HTCAPTION, IntPtr.Zero);
+        }
+
+        void OnKeyDown(object sender, KeyEventArgs e)
+        {
+            var core = web.CoreWebView2;
+            if (core == null) return;
+            if (e.KeyCode == Keys.F5) { core.Reload(); e.Handled = true; }
+            else if (e.Control && e.Shift && e.KeyCode == Keys.R) { LoadThemeFiles(); RegisterInjectionAsync(core).ContinueWith(delegate { core.Reload(); }); e.Handled = true; }
+            else if (e.Control && e.Alt && e.KeyCode == Keys.D) { DumpDiagnosticsAsync(); e.Handled = true; }
+            else if (e.KeyCode == Keys.F11) { ToggleFullScreen(); e.Handled = true; }
+        }
+
+        bool chromeHidden;
+        void ToggleFullScreen()
+        {
+            chromeHidden = !chromeHidden;
+            bar.Visible = !chromeHidden;
+            Padding = chromeHidden ? new Padding(0) : new Padding(RESIZE_GRIP);
+        }
+
+        void ToggleFullScreenTo(bool full)
+        {
+            chromeHidden = full;
+            bar.Visible = !full;
+            Padding = full ? new Padding(0) : new Padding(RESIZE_GRIP);
+        }
+
+        void LoadThemeFiles()
+        {
+            try
+            {
+                if (Directory.Exists(assetsDir))
+                {
+                    cssText = string.Join("\n", Directory.GetFiles(assetsDir, "*.css")
+                        .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+                        .Select(File.ReadAllText));
+                    var jsPath = Path.Combine(assetsDir, "theme.js");
+                    jsText = File.Exists(jsPath) ? File.ReadAllText(jsPath) : "";
+                }
+                else
+                {
+                    cssText = "html{filter:none}";
+                    jsText = "";
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("theme load failed: " + ex.Message);
+            }
+        }
+
+        protected override async void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            Native.RoundCorners(Handle);
+            try
+            {
+                await InitializeWebViewAsync();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Не удалось запустить WebView2:\n\n" + ex.Message,
+                    "SoundCloud Neon", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Close();
+            }
+        }
+
+        async Task InitializeWebViewAsync()
+        {
+            Directory.CreateDirectory(dataDir);
+            var env = await CoreWebView2Environment.CreateAsync(null, dataDir);
+            await web.EnsureCoreWebView2Async(env);
+
+            var core = web.CoreWebView2;
+            var st = core.Settings;
+            st.IsStatusBarEnabled = false;
+            st.AreDefaultContextMenusEnabled = false;
+            st.IsSwipeNavigationEnabled = false;
+            st.IsPinchZoomEnabled = false;
+            st.IsZoomControlEnabled = false;
+            st.AreBrowserAcceleratorKeysEnabled = true;
+            st.IsPasswordAutosaveEnabled = true;
+            st.IsGeneralAutofillEnabled = true;
+            st.IsWebMessageEnabled = true;
+
+            try { core.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Dark; } catch { }
+
+            core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+
+            await RegisterInjectionAsync(core);
+
+            core.WebMessageReceived += OnWebMessage;
+            core.NewWindowRequested += OnNewWindow;
+            core.DocumentTitleChanged += (s, ev) =>
+            {
+                if (string.IsNullOrEmpty(core.DocumentTitle)) return;
+                var t = core.DocumentTitle.Replace(" by ", " — ");
+                Text = t + " · SoundCloud Neon";
+            };
+            core.ContainsFullScreenElementChanged += (s, ev) =>
+            {
+                if (!autoMode) ToggleFullScreenTo(core.ContainsFullScreenElement);
+            };
+
+            core.Navigate(startUrl);
+
+            if (autoMode) RunAutoAsync();
+        }
+
+        async Task RegisterInjectionAsync(CoreWebView2 core)
+        {
+            if (scriptId != null)
+            {
+                try { core.RemoveScriptToExecuteOnDocumentCreated(scriptId); } catch { }
+                scriptId = null;
+            }
+            string bootstrap = BuildBootstrap();
+            scriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(bootstrap);
+        }
+
+        string BuildBootstrap()
+        {
+            var sb = new StringBuilder();
+            sb.Append("(function(){");
+            sb.Append("try{var __m=document.createElement('meta');__m.name='scn-marker';if(document.head)document.head.appendChild(__m);else document.addEventListener('DOMContentLoaded',function(){try{document.head.appendChild(__m);}catch(e){}});}catch(e){}");
+            sb.Append("try{document.documentElement.setAttribute('data-scn-probe','1');}catch(e){}");
+            sb.Append("try{var __d=document.documentElement;chrome.webview.postMessage('probe|set='+__d.getAttribute('data-scn-probe')+'|tag='+__d.tagName+'|href='+location.href);setTimeout(function(){try{chrome.webview.postMessage('probe|later='+document.documentElement.getAttribute('data-scn-probe')+'|sheets='+(document.adoptedStyleSheets||[]).length);}catch(e){}},1200);}catch(e){}");
+            sb.Append("try{window.addEventListener('error',function(ev){try{chrome.webview.postMessage('jserr|'+(ev.message||'')+'|'+(ev.filename||'')+':'+(ev.lineno||'')+':'+(ev.colno||''));}catch(x){}});}catch(e){}");
+            sb.Append("if(window.top!==window)return;try{var __CSS=");
+            sb.Append(JsonString(cssText + (autoMode ? "\n#onetrust-consent-sdk,#onetrust-banner-sdk,#onetrust-pc-sdk,.onetrust-pc-dark-filter{display:none!important}" : "")));
+            sb.Append(";function __apply(){try{var s=window.__SCN_SHEET;");
+            sb.Append("if(!s||s.__css!==__CSS){s=new CSSStyleSheet();s.replaceSync(__CSS);s.__css=__CSS;window.__SCN_SHEET=s;}");
+            sb.Append("var a=document.adoptedStyleSheets,has=false;for(var i=0;i<a.length;i++){if(a[i]===s){has=true;break;}}");
+            sb.Append("if(!has){document.adoptedStyleSheets=a.concat([s]);}}catch(e){console.error('[SCN css]',e);}}");
+            sb.Append("__apply();document.addEventListener('DOMContentLoaded',__apply);");
+            sb.Append("setTimeout(__apply,60);setTimeout(__apply,700);\n");
+            sb.Append(jsText);
+            sb.Append("\n}catch(e){console.error('[SCN]',e);}})();");
+            return sb.ToString();
+        }
+
+        static string JsonString(string s)
+        {
+            var sb = new StringBuilder(s.Length + 64);
+            sb.Append('"');
+            foreach (char c in s)
+            {
+                switch (c)
+                {
+                    case '"': sb.Append("\\\""); break;
+                    case '\\': sb.Append("\\\\"); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default:
+                        if (c < ' ') sb.Append("\\u").Append(((int)c).ToString("x4"));
+                        else sb.Append(c);
+                        break;
+                }
+            }
+            sb.Append('"');
+            return sb.ToString();
+        }
+
+        void OnWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+        {
+            string msg;
+            try { msg = e.TryGetWebMessageAsString(); } catch { return; }
+            if (string.IsNullOrEmpty(msg)) return;
+
+            var p = msg.Split('|');
+            if (p[0] == "state" && p.Length >= 5)
+            {
+                bar.Track.Text = p[1];
+                bar.Sub.Text = p[2];
+                bar.Bars.Active = p[4] == "1";
+            }
+            else if (p[0] == "jserr" || p[0] == "probe")
+            {
+                var log = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".auto", "js-errors.log");
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(log));
+                    File.AppendAllText(log, msg + "\n");
+                }
+                catch { }
+            }
+        }
+
+        void OnNewWindow(object sender, CoreWebView2NewWindowRequestedEventArgs e)
+        {
+            e.Handled = true;
+            Uri uri;
+            if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out uri)) return;
+            if (uri.Host.EndsWith("soundcloud.com", StringComparison.OrdinalIgnoreCase) ||
+                uri.Host.EndsWith("sndcdn.com", StringComparison.OrdinalIgnoreCase))
+            {
+                web.CoreWebView2.Navigate(e.Uri);
+            }
+            else
+            {
+                try { Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true }); } catch { }
+            }
+        }
+
+        // ---------- custom window chrome ----------
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.Style |= 0x00040000 | 0x00C00000 | 0x00080000 | 0x00020000 | 0x00010000; // THICKFRAME | CAPTION | SYSMENU | MIN/MAX
+                return cp;
+            }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == Native.WM_NCCALCSIZE && m.WParam != IntPtr.Zero)
+            {
+                m.Result = IntPtr.Zero;
+                return;
+            }
+
+            if (m.Msg == Native.WM_GETMINMAXINFO)
+            {
+                var mmi = (Native.MINMAXINFO)System.Runtime.InteropServices.Marshal.PtrToStructure(m.LParam, typeof(Native.MINMAXINFO));
+                var mon = Native.MonitorFromWindow(Handle, 2);
+                var info = new Native.MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf(typeof(Native.MONITORINFO)) };
+                if (Native.GetMonitorInfo(mon, ref info))
+                {
+                    mmi.ptMaxPosition.X = info.rcWork.Left - info.rcMonitor.Left;
+                    mmi.ptMaxPosition.Y = info.rcWork.Top - info.rcMonitor.Top;
+                    mmi.ptMaxSize.X = info.rcWork.Right - info.rcWork.Left;
+                    mmi.ptMaxSize.Y = info.rcWork.Bottom - info.rcWork.Top;
+                }
+                mmi.ptMinTrackSize.X = MinimumSize.Width;
+                mmi.ptMinTrackSize.Y = MinimumSize.Height;
+                System.Runtime.InteropServices.Marshal.StructureToPtr(mmi, m.LParam, true);
+                m.Result = IntPtr.Zero;
+                return;
+            }
+
+            if (m.Msg == Native.WM_NCHITTEST)
+            {
+                base.WndProc(ref m);
+                if ((int)m.Result == Native.HTCLIENT && WindowState != FormWindowState.Maximized)
+                {
+                    int lp = m.LParam.ToInt32();
+                    var pt = PointToClient(new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF)));
+                    bool l = pt.X < RESIZE_GRIP, r = pt.X >= ClientSize.Width - RESIZE_GRIP;
+                    bool t = pt.Y < RESIZE_GRIP, b = pt.Y >= ClientSize.Height - RESIZE_GRIP;
+                    if (t && l) m.Result = (IntPtr)Native.HTTOPLEFT;
+                    else if (t && r) m.Result = (IntPtr)Native.HTTOPRIGHT;
+                    else if (b && l) m.Result = (IntPtr)Native.HTBOTTOMLEFT;
+                    else if (b && r) m.Result = (IntPtr)Native.HTBOTTOMRIGHT;
+                    else if (l) m.Result = (IntPtr)Native.HTLEFT;
+                    else if (r) m.Result = (IntPtr)Native.HTRIGHT;
+                    else if (t) m.Result = (IntPtr)Native.HTTOP;
+                    else if (b) m.Result = (IntPtr)Native.HTBOTTOM;
+                }
+                return;
+            }
+
+            base.WndProc(ref m);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(Color.FromArgb(5, 3, 10));
+            using (var pen = new Pen(Color.FromArgb(48, 132, 60, 220), 1f))
+                g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+        }
+
+        // ---------- automation / diagnostics ----------
+
+        async Task RunAutoAsync()
+        {
+            var outDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".auto");
+            Directory.CreateDirectory(outDir);
+            await Task.Delay(6000);
+            if (!noPlay)
+            {
+                try
+                {
+                    var played = await web.CoreWebView2.ExecuteScriptAsync(
+                        "(function(){var b=document.querySelector('.fullHero .sc-button-play')||document.querySelector('.sc-button-play');if(b){b.click();return 'clicked';}return 'none';})()");
+                    File.WriteAllText(Path.Combine(outDir, "play.txt"), played, Encoding.UTF8);
+                }
+                catch { }
+                await Task.Delay(3500);
+                try
+                {
+                    await web.CoreWebView2.ExecuteScriptAsync(
+                        "(function(){var c=document.querySelector('.modal__closeButton');if(c)c.click();document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',keyCode:27,bubbles:true}));return 'closed';})()");
+                }
+                catch { }
+            }
+            await Task.Delay(5000);
+            try { await web.CoreWebView2.ExecuteScriptAsync("window.scrollTo(0,0);"); } catch { }
+            await Task.Delay(700);
+            await DumpDiagnosticsAsync(outDir);
+            Close();
+        }
+
+        async Task DumpDiagnosticsAsync(string outDir = null)
+        {
+            if (web.CoreWebView2 == null) return;
+            outDir = outDir ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".auto");
+            Directory.CreateDirectory(outDir);
+            try
+            {
+                var html = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync("document.documentElement.outerHTML"));
+                File.WriteAllText(Path.Combine(outDir, "dom.html"), html, Encoding.UTF8);
+
+                var sheets = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
+                    "JSON.stringify([...document.styleSheets].map(s=>s.href).filter(Boolean))"));
+                File.WriteAllText(Path.Combine(outDir, "styles.json"), sheets, Encoding.UTF8);
+
+                var url = web.CoreWebView2.Source;
+                File.WriteAllText(Path.Combine(outDir, "url.txt"), url, Encoding.UTF8);
+
+                var geo = web.ClientSize.Width + "x" + web.ClientSize.Height +
+                          " form=" + Width + "x" + Height + " state=" + WindowState +
+                          " bounds=" + Bounds;
+                File.WriteAllText(Path.Combine(outDir, "size.txt"), geo, Encoding.UTF8);
+
+                var probeJs =
+                    "(function(){var r={};try{r.boot=!!window.__SCN_BOOT__;r.probe=document.documentElement.getAttribute('data-scn-probe');" +
+                    "r.sheets=(document.adoptedStyleSheets||[]).length;" +
+                    "r.font=getComputedStyle(document.body).fontFamily;" +
+                    "r.bodyBg=getComputedStyle(document.body).backgroundColor;" +
+                    "r.htmlBg=getComputedStyle(document.documentElement).backgroundColor;" +
+                    "r.amb=!!document.getElementById('scn-ambient');r.art=!!document.getElementById('scn-art-backdrop');" +
+                    "r.vis=document.visibilityState;r.ready=document.readyState;r.top=window.top===window;" +
+                    "r.size=innerWidth+'x'+innerHeight;r.text=(document.body.innerText||'').slice(0,200);" +
+                    "var h=document.querySelector('[class*=fullHero]');if(h){var b=h.getBoundingClientRect();r.hero=[Math.round(b.x),Math.round(b.y),Math.round(b.width),Math.round(b.height)];}" +
+                    "var bt=document.querySelector('.sc-button-primary');r.btn=bt?getComputedStyle(bt).backgroundImage:'none';" +
+                    "}catch(e){r.err=String(e);}return JSON.stringify(r);})()";
+                var probe = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(probeJs));
+                File.WriteAllText(Path.Combine(outDir, "probe.json"), probe, Encoding.UTF8);
+
+                var styleJs =
+                    "(function(){var out=[];var sels=['.fullHero','.fullHero .backgroundGradient','.backgroundGradient__buffer','.backgroundGradient__imageOverlay','.fullHero__foreground','.soundTitle__title','.playControls__play','.playControls','.l-about-main','.commentItem'];" +
+                    "for(var i=0;i<sels.length;i++){var el=document.querySelector(sels[i]);if(!el){out.push(sels[i]+' : NONE');continue;}" +
+                    "var c=getComputedStyle(el),b=el.getBoundingClientRect();" +
+                    "out.push(sels[i]+' | bg='+c.backgroundColor+' | img='+c.backgroundImage.slice(0,120)+' | filter='+c.filter+' | op='+c.opacity+' | size='+c.fontSize+' | rect='+[Math.round(b.x),Math.round(b.y),Math.round(b.width),Math.round(b.height)].join(',')+' | z='+c.zIndex);}" +
+                    "return out.join('\\n');})()";
+                var styleTxt = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(styleJs));
+                File.WriteAllText(Path.Combine(outDir, "styles-probe.txt"), styleTxt, Encoding.UTF8);
+
+                var shot = await web.CoreWebView2.CallDevToolsProtocolMethodAsync(
+                    "Page.captureScreenshot", "{\"format\":\"png\",\"fromSurface\":true}");
+                var b64 = ExtractJsonField(shot, "data");
+                if (!string.IsNullOrEmpty(b64)) File.WriteAllBytes(Path.Combine(outDir, "shot.png"), Convert.FromBase64String(b64));
+
+                TopMost = true;
+                Activate();
+                Native.SetForegroundWindow(Handle);
+                await Task.Delay(600);
+                var r = Bounds;
+                using (var bmp = new Bitmap(r.Width, r.Height))
+                {
+                    bool printed = false;
+                    try { printed = Native.CaptureWindow(Handle, bmp); } catch { }
+                    if (printed && !IsMostlyBlack(bmp))
+                    {
+                        bmp.Save(Path.Combine(outDir, "window.png"), System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                    else
+                    {
+                        using (var g = Graphics.FromImage(bmp))
+                            g.CopyFromScreen(r.Location, Point.Empty, r.Size);
+                        bmp.Save(Path.Combine(outDir, "window.png"), System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                }
+                TopMost = false;
+            }
+            catch (Exception ex)
+            {
+                File.WriteAllText(Path.Combine(outDir, "error.txt"), ex.ToString(), Encoding.UTF8);
+            }
+        }
+
+        static bool IsMostlyBlack(Bitmap bmp)
+        {
+            long sum = 0;
+            int n = 0;
+            for (int y = 0; y < bmp.Height; y += 24)
+            {
+                for (int x = 0; x < bmp.Width; x += 24)
+                {
+                    var c = bmp.GetPixel(x, y);
+                    sum += c.R + c.G + c.B;
+                    n++;
+                }
+            }
+            return n == 0 || sum / (n * 3) < 4;
+        }
+
+        static string ExtractJsonField(string json, string field)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(json, "\"" + field + "\"\\s*:\\s*\"([^\"]*)\"");
+            return m.Success ? m.Groups[1].Value : null;
+        }
+
+        static string UnescapeJson(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            if (s.Length >= 2 && s[0] == '"' && s[s.Length - 1] == '"') s = s.Substring(1, s.Length - 2);
+            var sb = new StringBuilder(s.Length);
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (c != '\\' || i == s.Length - 1) { sb.Append(c); continue; }
+                char n = s[++i];
+                switch (n)
+                {
+                    case 'n': sb.Append('\n'); break;
+                    case 'r': sb.Append('\r'); break;
+                    case 't': sb.Append('\t'); break;
+                    case 'b': sb.Append('\b'); break;
+                    case 'f': sb.Append('\f'); break;
+                    case '"': sb.Append('"'); break;
+                    case '\\': sb.Append('\\'); break;
+                    case '/': sb.Append('/'); break;
+                    case 'u':
+                        if (i + 4 < s.Length)
+                        {
+                            sb.Append((char)Convert.ToInt32(s.Substring(i + 1, 4), 16));
+                            i += 4;
+                        }
+                        break;
+                    default: sb.Append(n); break;
+                }
+            }
+            return sb.ToString();
+        }
+    }
+}

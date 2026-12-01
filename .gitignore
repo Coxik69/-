@@ -1,0 +1,15 @@
+# build output
+bin/
+obj/
+
+# diagnostics / captures
+.auto/
+*.log
+
+# research snapshots (downloaded reference pages)
+.research/
+
+# IDE
+.vs/
+*.user
+*.suo
