@@ -224,7 +224,7 @@ namespace SoundCloudNeon
             sb.Append("try{var __d=document.documentElement;chrome.webview.postMessage('probe|set='+__d.getAttribute('data-scn-probe')+'|tag='+__d.tagName+'|href='+location.href);setTimeout(function(){try{chrome.webview.postMessage('probe|later='+document.documentElement.getAttribute('data-scn-probe')+'|sheets='+(document.adoptedStyleSheets||[]).length);}catch(e){}},1200);}catch(e){}");
             sb.Append("try{window.addEventListener('error',function(ev){try{chrome.webview.postMessage('jserr|'+(ev.message||'')+'|'+(ev.filename||'')+':'+(ev.lineno||'')+':'+(ev.colno||''));}catch(x){}});}catch(e){}");
             sb.Append("if(window.top!==window)return;try{var __CSS=");
-            sb.Append(JsonString(cssText + (autoMode ? "\n#onetrust-consent-sdk,#onetrust-banner-sdk,#onetrust-pc-sdk,.onetrust-pc-dark-filter{display:none!important}" : "")));
+            sb.Append(JsonString(cssText + (autoMode ? "\n#onetrust-consent-sdk,#onetrust-banner-sdk,#onetrust-pc-sdk,.onetrust-pc-dark-filter{display:none!important}\n.commentPopover{display:none!important}" : "")));
             sb.Append(";function __apply(){try{var s=window.__SCN_SHEET;");
             sb.Append("if(!s||s.__css!==__CSS){s=new CSSStyleSheet();s.replaceSync(__CSS);s.__css=__CSS;window.__SCN_SHEET=s;}");
             sb.Append("var a=document.adoptedStyleSheets,has=false;for(var i=0;i<a.length;i++){if(a[i]===s){has=true;break;}}");
@@ -440,10 +440,11 @@ namespace SoundCloudNeon
                 File.WriteAllText(Path.Combine(outDir, "probe.json"), probe, Encoding.UTF8);
 
                 var styleJs =
-                    "(function(){var out=[];var sels=['.fullHero','.fullHero .backgroundGradient','.backgroundGradient__buffer','.backgroundGradient__imageOverlay','.fullHero__foreground','.soundTitle__title','.playControls__play','.playControls','.l-about-main','.commentItem'];" +
+                    "(function(){var out=[];var sels=['.fullHero','.fullHero .backgroundGradient','.backgroundGradient__buffer','.backgroundGradient__imageOverlay','.fullHero__foreground','.soundTitle__title','.playControls__play','.playControls','.playControls__inner','.playControls__bg','.playbackSoundBadge','.l-about-main','.commentItem'];" +
                     "for(var i=0;i<sels.length;i++){var el=document.querySelector(sels[i]);if(!el){out.push(sels[i]+' : NONE');continue;}" +
                     "var c=getComputedStyle(el),b=el.getBoundingClientRect();" +
-                    "out.push(sels[i]+' | bg='+c.backgroundColor+' | img='+c.backgroundImage.slice(0,120)+' | filter='+c.filter+' | op='+c.opacity+' | size='+c.fontSize+' | rect='+[Math.round(b.x),Math.round(b.y),Math.round(b.width),Math.round(b.height)].join(',')+' | z='+c.zIndex);}" +
+                    "out.push(sels[i]+' | bg='+c.backgroundColor+' | img='+c.backgroundImage.slice(0,120)+' | filter='+c.filter+' | op='+c.opacity+' | size='+c.fontSize+' | rect='+[Math.round(b.x),Math.round(b.y),Math.round(b.width),Math.round(b.height)].join(',')+' | z='+c.zIndex+' | vis='+c.visibility);}" +
+                    "var h=document.elementFromPoint(Math.round(innerWidth/2),innerHeight-20);out.push('hit@center,'+(innerHeight-20)+' = '+(h?h.tagName+'.'+(h.className&&h.className.baseVal!==undefined?h.className.baseVal:h.className):'none'));" +
                     "return out.join('\\n');})()";
                 var styleTxt = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(styleJs));
                 File.WriteAllText(Path.Combine(outDir, "styles-probe.txt"), styleTxt, Encoding.UTF8);
@@ -452,6 +453,28 @@ namespace SoundCloudNeon
                     "Page.captureScreenshot", "{\"format\":\"png\",\"fromSurface\":true}");
                 var b64 = ExtractJsonField(shot, "data");
                 if (!string.IsNullOrEmpty(b64)) File.WriteAllBytes(Path.Combine(outDir, "shot.png"), Convert.FromBase64String(b64));
+
+                try
+                {
+                    var metrics = await web.CoreWebView2.CallDevToolsProtocolMethodAsync("Page.getLayoutMetrics", "{}");
+                    File.WriteAllText(Path.Combine(outDir, "metrics.json"), metrics, Encoding.UTF8);
+                    var mm = System.Text.RegularExpressions.Regex.Match(metrics,
+                        "\"contentSize\"\\s*:\\s*\\{[^}]*\"height\"\\s*:\\s*([0-9.]+)[^}]*\"width\"\\s*:\\s*([0-9.]+)");
+                    if (mm.Success)
+                    {
+                        var h = (int)double.Parse(mm.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+                        var w = (int)double.Parse(mm.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
+                        if (w > 0 && h > 0 && h < 20000)
+                        {
+                            var fullJson = "{\"format\":\"png\",\"captureBeyondViewport\":true,\"clip\":{\"x\":0,\"y\":0,\"width\":" +
+                                           w + ",\"height\":" + h + ",\"scale\":0.5}}";
+                            var full = await web.CoreWebView2.CallDevToolsProtocolMethodAsync("Page.captureScreenshot", fullJson);
+                            var fb64 = ExtractJsonField(full, "data");
+                            if (!string.IsNullOrEmpty(fb64)) File.WriteAllBytes(Path.Combine(outDir, "shot-full.png"), Convert.FromBase64String(fb64));
+                        }
+                    }
+                }
+                catch (Exception fex) { try { File.WriteAllText(Path.Combine(outDir, "full-error.txt"), fex.ToString(), Encoding.UTF8); } catch { } }
 
                 TopMost = true;
                 Activate();

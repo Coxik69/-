@@ -232,20 +232,26 @@ input:focus, .sc-input:focus {
 /* ============================================================
    TRACK PAGE — HERO
    ============================================================ */
-.fullHero { position: relative; }
+.fullHero {
+  position: relative;
+  border-radius: 0 0 22px 22px;
+  box-shadow: 0 40px 90px -70px rgba(0, 0, 0, 1);
+}
 
 /* hero-only typography (do not leak into track cards) */
 .fullHero .soundTitle__title,
 .fullHero .soundTitle__title span {
   font-weight: 800 !important;
-  font-size: clamp(26px, 2.3vw, 38px) !important;
-  line-height: 1.06 !important;
-  letter-spacing: -0.035em !important;
+  font-size: clamp(30px, 2.6vw, 44px) !important;
+  line-height: 1.04 !important;
+  letter-spacing: -0.04em !important;
   color: #fff !important;
   text-shadow: 0 10px 40px rgba(0, 0, 0, 0.55), 0 0 70px rgba(255, 45, 149, 0.28);
 }
 .fullHero .soundTitle__username,
 .fullHero .soundTitle__username a {
+  font-size: 17px !important;
+  font-weight: 600 !important;
   color: #ff9ad6 !important;
   text-shadow: 0 4px 24px rgba(0, 0, 0, 0.6);
   transition: color .2s ease, text-shadow .2s ease;
@@ -292,14 +298,29 @@ input:focus, .sc-input:focus {
   border-radius: 18px !important;
 }
 .fullHero__artwork .image {
+  transform: rotate(-1.2deg);
+  transition: transform .45s cubic-bezier(.2, .8, .2, 1), box-shadow .3s ease;
   box-shadow:
     0 40px 90px -28px rgba(255, 45, 149, 0.6),
     0 24px 60px -30px rgba(0, 0, 0, 0.9),
     0 0 0 1px rgba(255, 255, 255, 0.10),
     inset 0 0 0 1px rgba(255, 255, 255, 0.06) !important;
 }
+.fullHero__artwork .image:hover {
+  transform: rotate(0deg) scale(1.012);
+  box-shadow:
+    0 46px 110px -26px rgba(255, 45, 149, 0.75),
+    0 24px 60px -30px rgba(0, 0, 0, 0.9),
+    0 0 0 1px rgba(255, 255, 255, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08) !important;
+}
 .fullHero__artwork .image:hover span { transform: scale(1.015); }
 .fullHero__artwork .image span { transition: transform .4s cubic-bezier(.2, .8, .2, 1); }
+
+.fullHero .soundTitle__usernameHeroContainer__verifiedBadge {
+  color: #ff2d95 !important;
+  filter: drop-shadow(0 0 8px rgba(255, 45, 149, 0.85));
+}
 
 .fullHero__title { position: relative; z-index: 2; }
 
@@ -397,7 +418,11 @@ input:focus, .sc-input:focus {
   box-shadow: 0 -30px 70px -40px rgba(0, 0, 0, 1) !important;
 }
 .playControls__bg {
-  background: rgba(8, 5, 15, 0.86) !important;
+  background: transparent !important;
+}
+.playControls__wrapper { background: transparent !important; }
+.playControls__inner {
+  background: linear-gradient(180deg, rgba(10, 7, 20, 0.98), rgba(6, 4, 12, 1)) !important;
   -webkit-backdrop-filter: blur(30px) saturate(160%);
   backdrop-filter: blur(30px) saturate(160%);
 }
@@ -407,7 +432,7 @@ input:focus, .sc-input:focus {
   background: linear-gradient(90deg, transparent, rgba(255, 45, 149, 0.75), rgba(160, 75, 255, 0.75), transparent);
   pointer-events: none;
 }
-.playControls__wrapper, .playControls__inner { background: transparent !important; }
+.playControls__wrapper { background: transparent !important; }
 
 .playControls__control { color: var(--scn-muted) !important; transition: color .15s ease, transform .15s ease; }
 .playControls__control:hover { color: #fff !important; transform: scale(1.06); }
@@ -538,3 +563,307 @@ a { text-decoration: none !important; }
 #onetrust-accept-btn-handler { background: var(--scn-grad-btn) !important; border: none !important; color: #fff !important; }
 #onetrust-reject-all-handler { background: rgba(255, 255, 255, 0.07) !important; color: #fff !important; }
 #onetrust-pc-btn-handler { background: transparent !important; color: #e9e2ff !important; }
+
+/* ============================================================
+   TRACK PAGE — ACTIONS / STATS
+   ============================================================ */
+.listenEngagement__footer { border-top: 1px solid rgba(170, 130, 255, 0.08) !important; }
+
+.soundActions .sc-button-secondary {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  color: #cfc6e6 !important;
+  border-radius: 12px !important;
+}
+.soundActions .sc-button-secondary:hover {
+  background: rgba(255, 255, 255, 0.09) !important;
+  border-color: rgba(255, 45, 149, 0.42) !important;
+  color: #fff !important;
+  box-shadow: 0 10px 26px -16px rgba(255, 45, 149, 0.95) !important;
+}
+.soundActions .sc-button-like:hover { color: #ff5aae !important; }
+.soundActions .sc-button-like.sc-button-selected,
+.soundActions .sc-button-like[aria-pressed="true"] {
+  background: rgba(255, 45, 149, 0.16) !important;
+  border-color: rgba(255, 45, 149, 0.5) !important;
+  color: #ff6fba !important;
+}
+.soundActions .sc-button-repost.sc-button-selected,
+.soundActions .sc-button-repost[aria-pressed="true"] {
+  background: rgba(94, 231, 255, 0.12) !important;
+  border-color: rgba(94, 231, 255, 0.45) !important;
+  color: #8ff0ff !important;
+}
+
+.soundStats .sc-ministats {
+  color: var(--scn-muted) !important;
+  font-variant-numeric: tabular-nums;
+  transition: color .18s ease;
+}
+.soundStats a.sc-ministats:hover { color: #fff !important; }
+.soundStats .sc-ministats-likes:hover { color: #ff9ad6 !important; }
+
+.commentForm .commentForm__submitButton {
+  background: var(--scn-grad-btn) !important;
+  border: none !important;
+  color: #fff !important;
+  border-radius: 50% !important;
+  box-shadow: 0 10px 26px -14px rgba(255, 45, 149, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
+}
+.commentForm__submitButton:hover { filter: brightness(1.08); }
+
+/* sign-in callout inside the track body */
+.listenLogin {
+  background:
+    radial-gradient(420px 240px at 100% 0%, rgba(160, 75, 255, 0.18), transparent 70%),
+    linear-gradient(135deg, rgba(255, 45, 149, 0.10), rgba(160, 75, 255, 0.10)) !important;
+  border: 1px solid rgba(255, 45, 149, 0.22) !important;
+  border-radius: 16px !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 24px 60px -50px rgba(255, 45, 149, 0.9);
+}
+.listenLogin__tout { color: #efe9ff !important; }
+.listenLogin__tout a { color: #ff9ad6 !important; }
+
+/* ============================================================
+   TRACK PAGE — COMMENTS
+   ============================================================ */
+.commentsList {
+  background: rgba(12, 8, 22, 0.55) !important;
+  border: 1px solid rgba(170, 130, 255, 0.12) !important;
+  border-radius: 18px !important;
+  box-shadow: 0 30px 80px -60px rgba(0, 0, 0, 1);
+}
+.commentsList__header {
+  padding: 4px 8px !important;
+  border-bottom: 1px solid rgba(170, 130, 255, 0.10) !important;
+}
+.commentsList__title { font-weight: 700 !important; letter-spacing: -0.01em; }
+
+.commentItem {
+  background: transparent !important;
+  border-radius: 12px !important;
+  transition: background .18s ease;
+}
+.commentItem:hover { background: rgba(255, 255, 255, 0.035) !important; }
+.commentItem.m-isReply { background: rgba(160, 75, 255, 0.035) !important; }
+.commentItem.m-isReply:hover { background: rgba(160, 75, 255, 0.06) !important; }
+
+.commentItem__username,
+.commentItem__usernameLink { color: #fff !important; }
+.commentItem__usernameLink:hover { color: #ff9ad6 !important; }
+.commentItem__timestampLink,
+.commentItem__createdAt,
+.commentItem__separator { color: var(--scn-muted) !important; }
+.commentItem__body,
+.commentItem__body p { color: #d8d0ee !important; }
+.commentItem__body a { color: #ff9ad6 !important; }
+
+.commentItem__replyButton {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  color: #ff7fc6 !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  transition: background .18s ease, border-color .18s ease, color .18s ease;
+}
+.commentItem__replyButton:hover {
+  background: rgba(255, 45, 149, 0.12) !important;
+  border-color: rgba(255, 45, 149, 0.35) !important;
+  color: #fff !important;
+}
+
+/* ============================================================
+   TRACK PAGE — SIDEBAR
+   ============================================================ */
+.l-about-main .sidebarModule,
+.l-sidebar-right .sidebarModule {
+  background: rgba(12, 8, 22, 0.5) !important;
+  border: 1px solid rgba(170, 130, 255, 0.10) !important;
+  border-radius: 16px !important;
+  padding: 12px 12px 6px !important;
+  margin-bottom: 14px !important;
+}
+.sidebarHeader {
+  border-bottom: 1px solid rgba(170, 130, 255, 0.12) !important;
+  padding-bottom: 8px !important;
+}
+.sidebarHeader__title { font-weight: 700 !important; letter-spacing: -0.01em; }
+.sidebarHeader__more {
+  color: #ff7fc6 !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.sidebarHeader__moreLink:hover .sidebarHeader__more { color: #fff !important; }
+
+.l-about-main .soundBadgeList__item .soundBadge,
+.l-sidebar-right .soundBadgeList__item .soundBadge { border-radius: 12px !important; }
+.l-about-main .soundBadgeList__item .soundBadge:hover,
+.l-sidebar-right .soundBadgeList__item .soundBadge:hover { background: rgba(255, 255, 255, 0.045) !important; }
+.soundBadge__artwork .image,
+.soundBadge__artwork .image span { border-radius: 10px !important; }
+.soundBadge__artwork .image { box-shadow: 0 10px 24px -16px rgba(0, 0, 0, 1), 0 0 0 1px rgba(255, 255, 255, 0.07); }
+.l-about-main .soundTitle__title,
+.l-about-main .soundTitle__title span { font-weight: 600 !important; }
+.l-about-main .soundTitle__title:hover,
+.l-about-main .soundTitle__title:hover span { color: #ff9ad6 !important; }
+.l-about-main .soundStats .sc-ministats { font-size: 11px !important; }
+
+/* profile rail on the track page */
+.l-about-left .image {
+  border-radius: 14px !important;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.10), 0 20px 46px -26px rgba(255, 45, 149, 0.85) !important;
+}
+.l-about-left .sc-button-primary { width: 100%; }
+.l-about-left .reportCopyright { color: var(--scn-muted) !important; font-size: 12px; }
+.l-about-left .reportCopyright:hover { color: #fff !important; }
+
+/* description / show more */
+.truncatedAudioInfo__collapse {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  color: #ff7fc6 !important;
+  font-weight: 600 !important;
+  transition: background .18s ease, color .18s ease;
+}
+.truncatedAudioInfo__collapse:hover { background: rgba(255, 45, 149, 0.12) !important; color: #fff !important; }
+.listenInfo__releaseTitle { color: var(--scn-muted) !important; }
+
+/* comments header bits */
+.commentsList__actualTitle {
+  background: var(--scn-grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+}
+.commentsList__sortSelect .select__dropdownButton {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  color: var(--scn-muted) !important;
+}
+.commentsList__sortSelect .select__dropdownButton:hover {
+  border-color: rgba(255, 45, 149, 0.4) !important;
+  color: #fff !important;
+}
+
+/* waveform comment popover */
+.commentPopover__wrapper {
+  background: rgba(10, 7, 20, 0.95) !important;
+  border: 1px solid rgba(170, 130, 255, 0.18) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 24px 60px -30px rgba(0, 0, 0, 1), inset 0 1px 0 rgba(255, 255, 255, 0.05) !important;
+}
+.commentPopover__username { color: #ff9ad6 !important; }
+.commentPopover__body { color: #d8d0ee !important; }
+.commentPopover__playableArea { background: rgba(255, 45, 149, 0.85) !important; }
+
+/* loading spinner */
+.loading { color: #a04bff !important; }
+.sc-icons-loading-spinner path { stroke: #ff4aa6 !important; }
+
+/* ============================================================
+   SEARCH
+   ============================================================ */
+.searchOptions__navigationItem {
+  border-radius: 10px !important;
+  margin-bottom: 2px !important;
+  transition: background .18s ease;
+}
+.searchOptions__navigationItem:hover { background: rgba(255, 255, 255, 0.04) !important; }
+.searchOptions__navigationItem.active {
+  background: rgba(255, 255, 255, 0.07) !important;
+  box-shadow: inset 3px 0 0 var(--scn-pink);
+}
+.searchOptions__navigationLink { color: var(--scn-muted) !important; }
+.searchOptions__navigationItem.active .searchOptions__navigationLink {
+  color: #fff !important;
+  text-shadow: 0 0 18px rgba(255, 45, 149, 0.65);
+}
+.searchOptions__footer { border-top-color: rgba(170, 130, 255, 0.12) !important; }
+
+.searchList .searchList__item {
+  background: linear-gradient(180deg, rgba(14, 9, 26, 0.72), rgba(10, 7, 20, 0.55)) !important;
+  border: 1px solid rgba(170, 130, 255, 0.10) !important;
+  border-radius: 18px !important;
+  padding: 8px 8px 10px !important;
+  box-shadow: 0 30px 70px -60px rgba(0, 0, 0, 1);
+}
+.searchItem .userItem { background: transparent !important; }
+.searchItem .sound { border-radius: 12px !important; }
+.searchItem .sound:hover { background: rgba(255, 255, 255, 0.035) !important; }
+.searchItem .sound__coverArt .image { border-radius: 12px !important; }
+.searchResultGroupHeading .resultCounts { color: var(--scn-muted) !important; }
+
+.fullHero::after {
+  background:
+    radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px) 0 0 / 28px 28px,
+    radial-gradient(620px 320px at 10% 18%, rgba(255, 45, 149, 0.20), transparent 72%),
+    radial-gradient(760px 420px at 88% 26%, rgba(160, 75, 255, 0.18), transparent 74%),
+    linear-gradient(180deg, rgba(5, 3, 10, 0.10), rgba(5, 3, 10, 0.55)) !important;
+}
+
+/* ============================================================
+   PROFILE / PLAYLIST
+   ============================================================ */
+.profileHeaderInfo__userName {
+  font-weight: 800 !important;
+  letter-spacing: -0.03em !important;
+  text-shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
+}
+.profileHeaderInfo__verifiedBadge {
+  color: #ff2d95 !important;
+  filter: drop-shadow(0 0 8px rgba(255, 45, 149, 0.85));
+}
+.profileHeaderInfo__avatar .image {
+  border-radius: 18px !important;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.16),
+    0 0 0 6px rgba(255, 45, 149, 0.07),
+    0 26px 60px -30px rgba(255, 45, 149, 0.85) !important;
+}
+.compactTrackList__moreLink {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  color: #ff7fc6 !important;
+  font-weight: 600 !important;
+  transition: background .18s ease, color .18s ease;
+}
+.compactTrackList__moreLink:hover { background: rgba(255, 45, 149, 0.12) !important; color: #fff !important; }
+.spotlight {
+  background: rgba(12, 8, 22, 0.45) !important;
+  border: 1px solid rgba(170, 130, 255, 0.10) !important;
+  border-radius: 18px !important;
+  padding: 4px 6px 8px !important;
+  box-shadow: 0 30px 80px -70px rgba(0, 0, 0, 1);
+}
+.spotlightTitle {
+  font-weight: 800 !important;
+  letter-spacing: -0.02em !important;
+  background: var(--scn-grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+}
+.spotlight .sound__coverArt .image { border-radius: 14px !important; }
+.spotlight .sound { border-radius: 14px !important; }
+.spotlight .sound:hover { background: rgba(255, 255, 255, 0.035) !important; }
+
+.playlistTrackCount .genericTrackCount {
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(255, 45, 149, 0.38), transparent 62%),
+    rgba(12, 8, 22, 0.88) !important;
+  border: 1px solid rgba(255, 45, 149, 0.32) !important;
+  border-radius: 50% !important;
+  box-shadow:
+    0 0 0 6px rgba(255, 45, 149, 0.07),
+    0 24px 60px -30px rgba(255, 45, 149, 0.85) !important;
+}
+.playlistTrackCount .genericTrackCount__title { color: #fff !important; }
+.playlistTrackCount .genericTrackCount__subtitle { color: #ff9ad6 !important; }
+

@@ -15,6 +15,7 @@ $sources = Get-ChildItem (Join-Path $root 'src') -Filter *.cs | ForEach-Object {
 
 $cscArgs = @(
     '/nologo', '/target:winexe', '/platform:x64', '/optimize+',
+    "/win32icon:`"$(Join-Path $root 'assets\icon.ico')`"",
     "/out:`"$(Join-Path $bin 'SoundCloudNeon.exe')`""
 ) + $refs + @(
     '/reference:System.dll', '/reference:System.Core.dll', '/reference:System.Drawing.dll',
