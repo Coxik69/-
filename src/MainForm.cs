@@ -188,6 +188,36 @@ namespace SoundCloudNeon
 
             core.WebMessageReceived += OnWebMessage;
             core.NewWindowRequested += OnNewWindow;
+
+            if (autoMode)
+            {
+                core.FrameCreated += async (s, ev) =>
+                {
+                    try
+                    {
+                        var frame = ev.Frame;
+                        await Task.Delay(4000);
+                        var href = UnescapeJson(await frame.ExecuteScriptAsync("location.href"));
+                        if (href == null || href.IndexOf("secure.soundcloud.com", StringComparison.OrdinalIgnoreCase) < 0) return;
+                        var outDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".auto");
+                        Directory.CreateDirectory(outDir);
+                        var tag = href.IndexOf("one-tap", StringComparison.OrdinalIgnoreCase) >= 0 ? "one-tap"
+                                : href.IndexOf("web-auth", StringComparison.OrdinalIgnoreCase) >= 0 ? "auth" : "other";
+                        var html = UnescapeJson(await frame.ExecuteScriptAsync("document.documentElement.outerHTML"));
+                        File.WriteAllText(Path.Combine(outDir, "frame-" + tag + ".html"), html, Encoding.UTF8);
+                        var probe = UnescapeJson(await frame.ExecuteScriptAsync(
+                            "(function(){var r={};try{r.href=location.href;r.bg=getComputedStyle(document.body).backgroundColor;" +
+                            "var sels=['body','#app','#app>div','main','.web-library-surface','.sign-in-up-form','.connect-form-pane','form','button','input'];r.classes=[];" +
+                            "var all=document.querySelectorAll('[class]');for(var k=0;k<all.length&&k<200;k++){var cn=String(all[k].className||'');if(cn)r.classes.push(cn);}" +
+                            "for(var i=0;i<sels.length;i++){var e=document.querySelector(sels[i]);if(!e){r[sels[i]]='NONE';continue;}" +
+                            "var c=getComputedStyle(e);r[sels[i]]=[e.className&&e.className.baseVal!==undefined?e.className.baseVal:String(e.className),c.backgroundColor,c.color,c.borderRadius,c.fontFamily].join(' || ');}" +
+                            "r.chain=[];var n=document.querySelector('.web-library-surface');for(var d=0;n&&d<7;d++){var cc=getComputedStyle(n),bb=n.getBoundingClientRect();r.chain.push(String(n.tagName)+'.'+String(n.className||'')+' bg='+cc.backgroundColor+' img='+cc.backgroundImage.slice(0,60)+' cs='+cc.colorScheme+' radius='+cc.borderRadius+' style='+String(n.getAttribute('style')||'')+' rect='+[Math.round(bb.x),Math.round(bb.y),Math.round(bb.width),Math.round(bb.height)].join(','));n=n.parentElement;}" +
+                            "}catch(e){r.err=String(e);}return JSON.stringify(r);})()"));
+                        File.WriteAllText(Path.Combine(outDir, "frame-" + tag + "-probe.json"), probe, Encoding.UTF8);
+                    }
+                    catch { }
+                };
+            }
             core.DocumentTitleChanged += (s, ev) =>
             {
                 if (string.IsNullOrEmpty(core.DocumentTitle)) return;
@@ -223,7 +253,78 @@ namespace SoundCloudNeon
             sb.Append("try{document.documentElement.setAttribute('data-scn-probe','1');}catch(e){}");
             sb.Append("try{var __d=document.documentElement;chrome.webview.postMessage('probe|set='+__d.getAttribute('data-scn-probe')+'|tag='+__d.tagName+'|href='+location.href);setTimeout(function(){try{chrome.webview.postMessage('probe|later='+document.documentElement.getAttribute('data-scn-probe')+'|sheets='+(document.adoptedStyleSheets||[]).length);}catch(e){}},1200);}catch(e){}");
             sb.Append("try{window.addEventListener('error',function(ev){try{chrome.webview.postMessage('jserr|'+(ev.message||'')+'|'+(ev.filename||'')+':'+(ev.lineno||'')+':'+(ev.colno||''));}catch(x){}});}catch(e){}");
-            sb.Append("if(window.top!==window)return;try{var __CSS=");
+            sb.Append("if(window.top!==window){try{var __a=document.createElement('style');__a.textContent=");
+            sb.Append(JsonString(
+                "html,body{color-scheme:dark!important}" +
+                "html{background:radial-gradient(760px 520px at 50% -6%,rgba(126,60,255,.26),transparent 62%)," +
+                "radial-gradient(620px 520px at 110% 90%,rgba(255,45,149,.12),transparent 62%)," +
+                "linear-gradient(168deg,#0e0820 0%,#08040f 56%,#120a22 100%)!important}" +
+                "body{background:transparent!important;font-family:Inter,'Segoe UI',system-ui,sans-serif!important}" +
+                "::-webkit-scrollbar{width:0!important;height:0!important}" +
+                "body::before{content:'';position:fixed;inset:0;border:1px solid rgba(170,130,255,.16);border-radius:24px;pointer-events:none;z-index:9999}" +
+                "body::after{content:'';position:fixed;left:12%;right:12%;top:0;height:1px;background:linear-gradient(90deg,transparent,rgba(255,154,214,.55),transparent);pointer-events:none;z-index:9999}" +
+                ".theme-dark{--input-default-background-color:rgba(255,255,255,.05);" +
+                "--input-default-border-color:rgba(170,130,255,.16);" +
+                "--input-placeholder-background-color:rgba(255,255,255,.05);" +
+                "--input-placeholder-border-color:rgba(170,130,255,.16);" +
+                "--input-focused-background-color:rgba(255,255,255,.08);" +
+                "--input-focused-border-color:#ff2d95;" +
+                "--input-invalid-background-color:rgba(255,45,149,.08);" +
+                "--input-invalid-border-color:#ff2d95;" +
+                "--button-secondary-background-color:rgba(255,255,255,.05);" +
+                "--button-secondary-selected-background-color:rgba(255,45,149,.16);" +
+                "--button-primary-background-color:#ff2d95;--button-primary-font-color:#fff;" +
+                "--font-primary-color:#f3eeff;--font-secondary-color:#9b93b5;--secondary-color:#9b93b5;" +
+                "--primary-color:#f3eeff;--primary-rgb:255,255,255;" +
+                "--link-standard-color:#ff9ad6;--link-color:#ff9ad6;--font-link-color:#ff9ad6;" +
+                "--surface-color:#0b0716;--background-surface-color:#0b0716;--highlight-color:#140d26}" +
+                "#app,#app>div{background:transparent!important}" +
+                "main.vertically-centered{justify-content:center!important;min-height:100vh!important;padding:36px 22px!important;box-sizing:border-box!important}" +
+                ".sign-in-up-form{width:100%!important;max-width:none!important;margin:0 auto!important;padding:0!important}" +
+                ".web-library-surface{width:100%!important;max-width:352px!important;margin:0 auto!important;" +
+                "box-sizing:border-box!important;padding:0!important;background:transparent!important;" +
+                "border:none!important;box-shadow:none!important;backdrop-filter:none!important;" +
+                "-webkit-backdrop-filter:none!important}" +
+                ".entry-screen-title{font-family:Inter,'Segoe UI',system-ui,sans-serif!important;" +
+                "font-size:27px!important;line-height:1.12!important;font-weight:800!important;" +
+                "letter-spacing:-.03em!important;margin:2px 0 22px!important;padding-right:0!important;" +
+                "background:linear-gradient(120deg,#fff 0%,#ffd6ee 42%,#ff9ad6 70%,#c9a7ff 100%);" +
+                "-webkit-background-clip:text;background-clip:text;color:transparent!important;" +
+                "text-shadow:0 0 44px rgba(255,45,149,.22)}" +
+                ".provider-buttons-ui-evo .wl-button--secondary{background:rgba(255,255,255,.045)!important;" +
+                "border:1px solid rgba(255,255,255,.09)!important;border-radius:100px!important;" +
+                "transition:background .18s ease,border-color .18s ease,transform .18s ease,box-shadow .18s ease!important}" +
+                ".provider-buttons-ui-evo .wl-button--secondary:hover{background:rgba(255,255,255,.085)!important;" +
+                "border-color:rgba(255,45,149,.45)!important;transform:translateY(-1px);" +
+                "box-shadow:0 14px 30px -18px rgba(255,45,149,.9)!important}" +
+                ".or-divider{color:#7f7796!important;margin:16px 0!important;font-size:12px!important;" +
+                "letter-spacing:.16em!important;text-transform:uppercase!important}" +
+                ".or-divider:after,.or-divider:before{border-top-color:rgba(170,130,255,.16)!important}" +
+                ".connect-form label{background:rgba(255,255,255,.05)!important;border:1px solid rgba(170,130,255,.16)!important;" +
+                "border-radius:12px!important;height:54px!important}" +
+                ".connect-form label:focus-within{background:rgba(255,255,255,.08)!important;" +
+                "border-color:rgba(255,45,149,.55)!important;" +
+                "box-shadow:0 0 0 3px rgba(255,45,149,.12),0 12px 30px -24px rgba(255,45,149,.9)!important}" +
+                ".connect-form .ui-evo-input{color:#f3eeff!important;caret-color:#ff2d95!important}" +
+                ".connect-form label>span{color:#9b93b5!important;letter-spacing:.01em}" +
+                ".connect-form label:focus-within>span{color:#ff9ad6!important}" +
+                ".visibility-icon-button{color:#9b93b5!important}" +
+                ".visibility-icon-button:hover{color:#ff9ad6!important}" +
+                ".form-buttons .wl-button--primary{height:46px!important;border:none!important;border-radius:100px!important;" +
+                "color:#fff!important;font-weight:700!important;letter-spacing:.01em;" +
+                "background:linear-gradient(135deg,#ff3d9f,#8b3dff)!important;" +
+                "box-shadow:0 16px 34px -16px rgba(255,45,149,.95),inset 0 1px 0 rgba(255,255,255,.25)!important;" +
+                "transition:filter .18s ease,box-shadow .18s ease!important}" +
+                ".form-buttons .wl-button--primary:hover:not(:disabled){filter:brightness(1.09)!important;" +
+                "box-shadow:0 20px 42px -16px rgba(255,45,149,1)!important}" +
+                ".form-buttons .wl-button--primary:disabled{opacity:.4!important;box-shadow:none!important;filter:grayscale(.2)!important}" +
+                ".disclaimer-message{color:#8d85a6!important;font-size:12.5px!important;line-height:1.5!important}" +
+                ".disclaimer-message a,.need-help-link{color:#ff9ad6!important;text-decoration:none!important}" +
+                ".disclaimer-message a:hover,.need-help-link:hover{color:#fff!important;text-decoration:underline!important}" +
+                ".need-help-wrapper-ui-evo{text-align:center!important;margin:6px 0 2px!important}" +
+                ".need-help-link{font-size:13px!important;font-weight:600!important}"));
+            sb.Append(";var __aa=function(){try{(document.head||document.documentElement).appendChild(__a);}catch(e){}};__aa();document.addEventListener('DOMContentLoaded',__aa);}catch(e){}return;}");
+            sb.Append("try{var __CSS=");
             sb.Append(JsonString(cssText + (autoMode ? "\n#onetrust-consent-sdk,#onetrust-banner-sdk,#onetrust-pc-sdk,.onetrust-pc-dark-filter{display:none!important}\n.commentPopover{display:none!important}" : "")));
             sb.Append(";function __apply(){try{var s=window.__SCN_SHEET;");
             sb.Append("if(!s||s.__css!==__CSS){s=new CSSStyleSheet();s.replaceSync(__CSS);s.__css=__CSS;window.__SCN_SHEET=s;}");
@@ -270,7 +371,10 @@ namespace SoundCloudNeon
             {
                 bar.Track.Text = p[1];
                 bar.Sub.Text = p[2];
-                bar.Bars.Active = p[4] == "1";
+                bool playing = p[4] == "1";
+                bar.Bars.Active = playing;
+                // idle bars read as a stray row of dashes in an empty title bar
+                bar.Bars.Visible = playing;
             }
             else if (p[0] == "jserr" || p[0] == "probe")
             {
@@ -440,10 +544,11 @@ namespace SoundCloudNeon
                 File.WriteAllText(Path.Combine(outDir, "probe.json"), probe, Encoding.UTF8);
 
                 var styleJs =
-                    "(function(){var out=[];var sels=['.fullHero','.fullHero .backgroundGradient','.backgroundGradient__buffer','.backgroundGradient__imageOverlay','.fullHero__foreground','.soundTitle__title','.playControls__play','.playControls','.playControls__inner','.playControls__bg','.playbackSoundBadge','.l-about-main','.commentItem'];" +
+                    "(function(){var out=[];var sels=['.fullHero','.fullHero .backgroundGradient','.backgroundGradient__buffer','.backgroundGradient__imageOverlay','.fullHero__foreground','.soundTitle__title','.playControls__play','.playControls','.playControls__inner','.playControls__bg','.playbackSoundBadge','.l-about-main','.commentItem','.commentsList','.commentsList .lazyLoadingList__list','.l-about-right','.commentsList .loading','.commentsList__item','.truncatedAudioInfo','.truncatedAudioInfo__content','.listenDetails__partialInfo','.listenInfo','.commentsList__header','.commentsList__title','.commentsList__actualTitle','.commentsList__sortSelect'];" +
                     "for(var i=0;i<sels.length;i++){var el=document.querySelector(sels[i]);if(!el){out.push(sels[i]+' : NONE');continue;}" +
                     "var c=getComputedStyle(el),b=el.getBoundingClientRect();" +
                     "out.push(sels[i]+' | bg='+c.backgroundColor+' | img='+c.backgroundImage.slice(0,120)+' | filter='+c.filter+' | op='+c.opacity+' | size='+c.fontSize+' | rect='+[Math.round(b.x),Math.round(b.y),Math.round(b.width),Math.round(b.height)].join(',')+' | z='+c.zIndex+' | vis='+c.visibility);}" +
+                    "var tw=document.querySelector('.truncatedAudioInfo__wrapper');if(tw){var ca=getComputedStyle(tw,'::after');out.push('trunc-after | img='+ca.backgroundImage.slice(0,140)+' | bg='+ca.backgroundColor+' | h='+ca.height+' | disp='+ca.display);}" +
                     "var h=document.elementFromPoint(Math.round(innerWidth/2),innerHeight-20);out.push('hit@center,'+(innerHeight-20)+' = '+(h?h.tagName+'.'+(h.className&&h.className.baseVal!==undefined?h.className.baseVal:h.className):'none'));" +
                     "return out.join('\\n');})()";
                 var styleTxt = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(styleJs));

@@ -1,5 +1,5 @@
-/* ============================================================
-   SoundCloud Neon — theme v2
+﻿/* ============================================================
+   SoundCloud Neon вЂ” theme v2
    ============================================================ */
 
 :root {
@@ -230,7 +230,7 @@ input:focus, .sc-input:focus {
 }
 
 /* ============================================================
-   TRACK PAGE — HERO
+   TRACK PAGE вЂ” HERO
    ============================================================ */
 .fullHero {
   position: relative;
@@ -382,7 +382,7 @@ input:focus, .sc-input:focus {
 .waveformWrapper__waveform { border-radius: 12px; }
 
 /* ============================================================
-   TRACK PAGE — BODY
+   TRACK PAGE вЂ” BODY
    ============================================================ */
 .l-listen-wrapper { position: relative; }
 
@@ -565,7 +565,7 @@ a { text-decoration: none !important; }
 #onetrust-pc-btn-handler { background: transparent !important; color: #e9e2ff !important; }
 
 /* ============================================================
-   TRACK PAGE — ACTIONS / STATS
+   TRACK PAGE вЂ” ACTIONS / STATS
    ============================================================ */
 .listenEngagement__footer { border-top: 1px solid rgba(170, 130, 255, 0.08) !important; }
 
@@ -625,7 +625,7 @@ a { text-decoration: none !important; }
 .listenLogin__tout a { color: #ff9ad6 !important; }
 
 /* ============================================================
-   TRACK PAGE — COMMENTS
+   TRACK PAGE вЂ” COMMENTS
    ============================================================ */
 .commentsList {
   background: rgba(12, 8, 22, 0.55) !important;
@@ -676,7 +676,7 @@ a { text-decoration: none !important; }
 }
 
 /* ============================================================
-   TRACK PAGE — SIDEBAR
+   TRACK PAGE вЂ” SIDEBAR
    ============================================================ */
 .l-about-main .sidebarModule,
 .l-sidebar-right .sidebarModule {
@@ -867,3 +867,38 @@ a { text-decoration: none !important; }
 .playlistTrackCount .genericTrackCount__title { color: #fff !important; }
 .playlistTrackCount .genericTrackCount__subtitle { color: #ff9ad6 !important; }
 
+
+/* ============================================================
+   SIGN-IN PAGE - the auth iframe is a fixed 450x888 panel
+   ============================================================ */
+.webAuthContainerWrapper {
+  top: 64px !important;
+  left: 0 !important;
+  right: 0 !important;
+  display: flex !important;
+  justify-content: center !important;
+  padding: 10px 0 0 !important;
+  pointer-events: none;
+}
+.webAuthContainerWrapper iframe {
+  height: min(640px, calc(100vh - 190px)) !important;
+  border-radius: 24px !important;
+  pointer-events: auto;
+  box-shadow:
+    0 40px 110px -55px rgba(255, 45, 149, 0.65),
+    0 0 0 1px rgba(170, 130, 255, 0.16) !important;
+}
+.l-signin .l-content { width: auto !important; }
+.l-signin .l-footer { display: none !important; }
+.l-signin .l-footer a { color: var(--scn-muted) !important; }
+.l-signin .l-footer a:hover { color: #ff9ad6 !important; }
+
+
+
+/* comments list: SoundCloud reserves 200px above/below the spinner; trim it */
+.commentsList .loading.m-padded { padding: 26px 0 !important; }
+/* SoundCloud fades the collapsed description to its light surface color -
+   on the dark page that reads as a bright stripe, so drop the fade entirely */
+.truncatedAudioInfo.m-overflow.m-collapsed .truncatedAudioInfo__wrapper:after {
+  display: none !important;
+}
