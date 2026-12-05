@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -22,21 +22,30 @@ namespace SoundCloudNeon
         readonly string assetsDir;
         readonly string dataDir;
         readonly bool autoMode;
+        readonly bool authProbe;
+        readonly string authProbeMode;
         readonly string startUrl;
         readonly bool noPlay;
 
+        CoreWebView2Environment env;
+        readonly System.Collections.Generic.List<string> authMessages = new System.Collections.Generic.List<string>();
         string cssText = "";
         string jsText = "";
         string scriptId;
 
-        public MainForm(bool auto, string url, bool noPlay)
+        public MainForm(bool auto, string url, bool noPlay, string profile, string authProbeMode)
         {
             autoMode = auto;
+            this.authProbeMode = authProbeMode;
+            authProbe = !string.IsNullOrEmpty(authProbeMode);
             this.noPlay = noPlay;
             startUrl = string.IsNullOrWhiteSpace(url) ? START_URL : url;
 
             assetsDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets");
             dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SoundCloudNeon");
+            // a named profile keeps a second instance (diagnostics) off the real session
+            if (!string.IsNullOrWhiteSpace(profile))
+                dataDir = Path.Combine(dataDir, "profiles", profile.Trim());
 
             Text = "SoundCloud Neon";
             FormBorderStyle = FormBorderStyle.None;
@@ -156,7 +165,7 @@ namespace SoundCloudNeon
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "Не удалось запустить WebView2:\n\n" + ex.Message,
+                MessageBox.Show(this, "РќРµ СѓРґР°Р»РѕСЃСЊ Р·Р°РїСѓСЃС‚РёС‚СЊ WebView2:\n\n" + ex.Message,
                     "SoundCloud Neon", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 Close();
             }
@@ -165,7 +174,7 @@ namespace SoundCloudNeon
         async Task InitializeWebViewAsync()
         {
             Directory.CreateDirectory(dataDir);
-            var env = await CoreWebView2Environment.CreateAsync(null, dataDir);
+            env = await CoreWebView2Environment.CreateAsync(null, dataDir);
             await web.EnsureCoreWebView2Async(env);
 
             var core = web.CoreWebView2;
@@ -181,6 +190,9 @@ namespace SoundCloudNeon
             st.IsWebMessageEnabled = true;
 
             try { core.Profile.PreferredColorScheme = CoreWebView2PreferredColorScheme.Dark; } catch { }
+            // OAuth providers hand the session back through cookies set in popups;
+            // tracking prevention must not drop them.
+            try { core.Profile.PreferredTrackingPreventionLevel = CoreWebView2TrackingPreventionLevel.None; } catch { }
 
             core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
 
@@ -221,8 +233,8 @@ namespace SoundCloudNeon
             core.DocumentTitleChanged += (s, ev) =>
             {
                 if (string.IsNullOrEmpty(core.DocumentTitle)) return;
-                var t = core.DocumentTitle.Replace(" by ", " — ");
-                Text = t + " · SoundCloud Neon";
+                var t = core.DocumentTitle.Replace(" by ", " вЂ” ");
+                Text = t + " В· SoundCloud Neon";
             };
             core.ContainsFullScreenElementChanged += (s, ev) =>
             {
@@ -232,6 +244,75 @@ namespace SoundCloudNeon
             core.Navigate(startUrl);
 
             if (autoMode) RunAutoAsync();
+            else if (authProbe) RunAuthProbeAsync();
+        }
+
+        /// <summary>Diagnostic: clicks "Continue with Google" inside the auth frame and reports
+        /// whether SoundCloud got a real popup instead of its "enable popup windows" error.</summary>
+        async Task RunAuthProbeAsync()
+        {
+            var outDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".auto");
+            Directory.CreateDirectory(outDir);
+            var log = new StringBuilder();
+            try
+            {
+                if (authProbeMode == "modal")
+                {
+                    await Task.Delay(8000);
+                    var click = await web.CoreWebView2.ExecuteScriptAsync(
+                        "(function(){var all=[].slice.call(document.querySelectorAll('button,a'));" +
+                        "var b=all.filter(function(e){return /^(sign in|войти)$/i.test((e.textContent||'').trim());})[0];" +
+                        "if(!b)return 'no-button';b.click();return 'clicked';})()");
+                    log.AppendLine("sign-in click: " + click);
+                    await Task.Delay(6000);
+                    try
+                    {
+                        var rects = await web.CoreWebView2.ExecuteScriptAsync(
+                            "(function(){var out=[];['.modal__modal','.webAuthContainerWrapper','.webAuthContainerWrapper iframe','.webAuthContainer'].forEach(function(s){" +
+                            "var e=document.querySelector(s);if(!e){out.push(s+'=none');return;}var r=e.getBoundingClientRect(),c=getComputedStyle(e);" +
+                            "out.push(s+'='+[Math.round(r.x),Math.round(r.y),Math.round(r.width),Math.round(r.height)].join(',')+' h='+c.height+' pad='+c.padding+' border='+c.borderTopWidth+'/'+c.borderBottomWidth+' bg='+c.backgroundColor+' pos='+c.position+' top='+c.top+' mt='+c.marginTop+' tr='+c.transform);});" +
+                            "return out.join('\\n');})()");
+                        log.AppendLine("rects: " + UnescapeJson(rects));
+                        var kids = await web.CoreWebView2.ExecuteScriptAsync(
+                            "(function(){var w=document.querySelector('.webAuthContainer');if(!w)return 'none';" +
+                            "var k=[].slice.call(w.children).map(function(e){var r=e.getBoundingClientRect();return e.tagName+'.'+(e.className||'')+'='+Math.round(r.height);});" +
+                            "return k.join(' | ')+'\\nHTML: '+w.innerHTML.slice(0,900);})()");
+                        log.AppendLine("kids: " + UnescapeJson(kids));
+                    }
+                    catch (Exception ex) { log.AppendLine("rects err: " + ex.Message); }
+                    await Task.Delay(4000);
+                }
+                else
+                {
+                    await Task.Delay(22000);
+                }
+                log.AppendLine("auth messages:");
+                foreach (var m in authMessages) log.AppendLine("  " + m);
+            }
+            catch (Exception ex) { log.AppendLine("err: " + ex.Message); }
+            log.AppendLine("open forms: " + Application.OpenForms.Count);
+            foreach (Form f in Application.OpenForms)
+            {
+                log.AppendLine("  " + f.GetType().Name + " | " + f.Text + " | " + f.Bounds);
+                if (f != this)
+                {
+                    try
+                    {
+                        using (var bmp = new Bitmap(f.Width, f.Height))
+                        {
+                            if (Native.CaptureWindow(f.Handle, bmp))
+                                bmp.Save(Path.Combine(outDir, "popup.png"), System.Drawing.Imaging.ImageFormat.Png);
+                        }
+                    }
+                    catch { }
+                }
+            }
+            log.AppendLine("frames:");
+            File.WriteAllText(Path.Combine(outDir, "authprobe.txt"), log.ToString(), Encoding.UTF8);
+            await Task.Delay(2000);
+            await DumpDiagnosticsAsync(outDir);
+            await Task.Delay(1500);
+            Close();
         }
 
         async Task RegisterInjectionAsync(CoreWebView2 core)
@@ -256,13 +337,11 @@ namespace SoundCloudNeon
             sb.Append("if(window.top!==window){try{var __a=document.createElement('style');__a.textContent=");
             sb.Append(JsonString(
                 "html,body{color-scheme:dark!important}" +
-                "html{background:radial-gradient(760px 520px at 50% -6%,rgba(126,60,255,.26),transparent 62%)," +
-                "radial-gradient(620px 520px at 110% 90%,rgba(255,45,149,.12),transparent 62%)," +
-                "linear-gradient(168deg,#0e0820 0%,#08040f 56%,#120a22 100%)!important}" +
+                "html{min-height:100vh!important;background:#0b0718!important}" +
                 "body{background:transparent!important;font-family:Inter,'Segoe UI',system-ui,sans-serif!important}" +
                 "::-webkit-scrollbar{width:0!important;height:0!important}" +
-                "body::before{content:'';position:fixed;inset:0;border:1px solid rgba(170,130,255,.16);border-radius:24px;pointer-events:none;z-index:9999}" +
-                "body::after{content:'';position:fixed;left:12%;right:12%;top:0;height:1px;background:linear-gradient(90deg,transparent,rgba(255,154,214,.55),transparent);pointer-events:none;z-index:9999}" +
+                "body::before{content:none!important}" +
+                "body::after{content:none!important}" +
                 ".theme-dark{--input-default-background-color:rgba(255,255,255,.05);" +
                 "--input-default-border-color:rgba(170,130,255,.16);" +
                 "--input-placeholder-background-color:rgba(255,255,255,.05);" +
@@ -279,7 +358,10 @@ namespace SoundCloudNeon
                 "--link-standard-color:#ff9ad6;--link-color:#ff9ad6;--font-link-color:#ff9ad6;" +
                 "--surface-color:#0b0716;--background-surface-color:#0b0716;--highlight-color:#140d26}" +
                 "#app,#app>div{background:transparent!important}" +
-                "main.vertically-centered{justify-content:center!important;min-height:100vh!important;padding:36px 22px!important;box-sizing:border-box!important}" +
+                ".app-header{display:none!important}" +
+                "main{min-height:0!important;height:auto!important}" +
+                "main.vertically-centered{display:block!important;justify-content:flex-start!important;" +
+                "min-height:0!important;padding:26px 26px 22px!important;box-sizing:border-box!important}" +
                 ".sign-in-up-form{width:100%!important;max-width:none!important;margin:0 auto!important;padding:0!important}" +
                 ".web-library-surface{width:100%!important;max-width:352px!important;margin:0 auto!important;" +
                 "box-sizing:border-box!important;padding:0!important;background:transparent!important;" +
@@ -291,6 +373,19 @@ namespace SoundCloudNeon
                 "background:linear-gradient(120deg,#fff 0%,#ffd6ee 42%,#ff9ad6 70%,#c9a7ff 100%);" +
                 "-webkit-background-clip:text;background-clip:text;color:transparent!important;" +
                 "text-shadow:0 0 44px rgba(255,45,149,.22)}" +
+                ".header-wrapper{display:flex!important;align-items:center!important;gap:12px!important;margin:0 0 20px!important}" +
+                ".simple-header-title{font-family:Inter,'Segoe UI',system-ui,sans-serif!important;" +
+                "font-size:21px!important;line-height:1.2!important;font-weight:800!important;" +
+                "letter-spacing:-.02em!important;background:linear-gradient(120deg,#fff 0%,#ffd6ee 45%,#ff9ad6 72%,#c9a7ff 100%);" +
+                "-webkit-background-clip:text;background-clip:text;color:transparent!important;text-align:left!important}" +
+                ".back-button{flex:0 0 auto;width:34px!important;height:34px!important;border-radius:50%!important;" +
+                "background:rgba(255,255,255,.05)!important;border:1px solid rgba(170,130,255,.18)!important;" +
+                "color:#c9bfff!important;display:flex!important;align-items:center!important;justify-content:center!important;" +
+                "transition:background .18s ease,color .18s ease,border-color .18s ease!important}" +
+                ".back-button:hover{background:rgba(255,45,149,.18)!important;border-color:rgba(255,45,149,.5)!important;color:#fff!important}" +
+                ".back-button svg{width:16px!important;height:16px!important}" +
+                ".form-element-wrapper--readonly label{opacity:.62!important}" +
+                ".form-element-wrapper--readonly .ui-evo-input{color:#c9c2e0!important}" +
                 ".provider-buttons-ui-evo .wl-button--secondary{background:rgba(255,255,255,.045)!important;" +
                 "border:1px solid rgba(255,255,255,.09)!important;border-radius:100px!important;" +
                 "transition:background .18s ease,border-color .18s ease,transform .18s ease,box-shadow .18s ease!important}" +
@@ -323,7 +418,33 @@ namespace SoundCloudNeon
                 ".disclaimer-message a:hover,.need-help-link:hover{color:#fff!important;text-decoration:underline!important}" +
                 ".need-help-wrapper-ui-evo{text-align:center!important;margin:6px 0 2px!important}" +
                 ".need-help-link{font-size:13px!important;font-weight:600!important}"));
-            sb.Append(";var __aa=function(){try{(document.head||document.documentElement).appendChild(__a);}catch(e){}};__aa();document.addEventListener('DOMContentLoaded',__aa);}catch(e){}return;}");
+            sb.Append(";var __aa=function(){try{(document.head||document.documentElement).appendChild(__a);}catch(e){}};__aa();document.addEventListener('DOMContentLoaded',__aa);}catch(e){}");
+            // the neon card is the iframe itself, so the form reports its own height to the parent
+            sb.Append("try{var __hT=null;var __scnH=function(){if(__hT)clearTimeout(__hT);__hT=setTimeout(function(){__hT=null;");
+            sb.Append("var m=document.querySelector('main')||document.querySelector('#app');if(!m)return;");
+            sb.Append("try{var mr=m.getBoundingClientRect();var h=mr.height;");
+            sb.Append("var nh=document.querySelector('.need-help-wrapper-ui-evo')||document.querySelector('.need-help-link');");
+            sb.Append("if(nh){var nr=nh.getBoundingClientRect();if(nr.height>0&&nr.bottom>mr.bottom)h+=nr.bottom-mr.bottom;}");
+            sb.Append("h=Math.ceil(h)+16;window.top.postMessage('scnheight:'+h,'*');}catch(e){}},120);};");
+            sb.Append("__scnH();setTimeout(__scnH,300);setTimeout(__scnH,1200);setTimeout(__scnH,2500);");
+            sb.Append("window.addEventListener('load',__scnH);document.addEventListener('DOMContentLoaded',__scnH);window.addEventListener('resize',__scnH);");
+            sb.Append("try{new MutationObserver(__scnH).observe(document.documentElement,{childList:true,subtree:true});}catch(e){}");
+            sb.Append("}catch(e){}");
+            if (authProbe) sb.Append(AuthProbeJs());
+            sb.Append("return;}");
+            if (authProbe)
+            {
+                sb.Append("try{window.addEventListener('message',function(e){try{chrome.webview.postMessage('authprobe|'+(e.origin||'')+'|'+String(e.data).slice(0,400000));}catch(x){}});}catch(e){}");
+                sb.Append("try{setTimeout(function(){var f=document.querySelector('.webAuthContainerWrapper iframe');");
+                sb.Append("if(!f){chrome.webview.postMessage('authprobe|rect|none');return;}var r=f.getBoundingClientRect();var cs=getComputedStyle(f);");
+                sb.Append("chrome.webview.postMessage('authprobe|rect|top='+Math.round(r.top)+' h='+Math.round(r.height)+' cssH='+cs.height+' radius='+cs.borderRadius+' attrH='+f.getAttribute('height'));},20000);}catch(e){}");
+            }
+            sb.Append("try{window.addEventListener('message',function(e){var d=String(e.data||'');");
+            sb.Append("if(d.indexOf('scnheight:')!==0)return;var h=parseInt(d.slice(10),10);if(!h||h<160)return;");
+            sb.Append("var f=document.querySelector('.webAuthContainerWrapper iframe');if(!f)return;");
+            sb.Append("var cur=parseInt(f.style.height||'0',10);if(Math.abs(cur-h)<6)return;");
+            sb.Append("f.style.setProperty('height',h+'px','important');");
+            sb.Append("var w=f.parentElement;if(w){var t=Math.max(72,Math.round((window.innerHeight-h)/2));w.style.setProperty('top',t+'px','important');}});}catch(e){}");
             sb.Append("try{var __CSS=");
             sb.Append(JsonString(cssText + (autoMode ? "\n#onetrust-consent-sdk,#onetrust-banner-sdk,#onetrust-pc-sdk,.onetrust-pc-dark-filter{display:none!important}\n.commentPopover{display:none!important}" : "")));
             sb.Append(";function __apply(){try{var s=window.__SCN_SHEET;");
@@ -334,6 +455,76 @@ namespace SoundCloudNeon
             sb.Append("setTimeout(__apply,60);setTimeout(__apply,700);\n");
             sb.Append(jsText);
             sb.Append("\n}catch(e){console.error('[SCN]',e);}})();");
+            return sb.ToString();
+        }
+
+        /// <summary>Probe injected into the auth iframe: walks the sign-in form and reports back.</summary>
+        string AuthProbeJs()
+        {
+            var sb = new StringBuilder();
+            sb.Append("try{");
+            sb.Append("function __rep(m){try{window.top.postMessage('scnprobe:'+m,'*');}catch(e){}}");
+            sb.Append("__rep('href='+location.href);");
+            sb.Append("__rep('frame='+innerWidth+'x'+innerHeight);");
+            if (authProbeMode == "email")
+            {
+                sb.Append("setTimeout(function(){");
+                sb.Append("var inp=document.querySelector('.connect-form input,input[type=email],input[type=text]');");
+                sb.Append("if(!inp){__rep('no-input');return;}");
+                sb.Append("var set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;");
+                sb.Append("set.call(inp,'probe@example.com');");
+                sb.Append("inp.dispatchEvent(new Event('input',{bubbles:true}));");
+                sb.Append("inp.dispatchEvent(new Event('change',{bubbles:true}));");
+                sb.Append("var btn=document.querySelector('#sign_in_up_submit')||document.querySelector('button[type=submit]');");
+                sb.Append("__rep('filled, submitDisabled='+(btn?btn.disabled:'none'));");
+                sb.Append("if(btn&&!btn.disabled){btn.click();__rep('submitted');}");
+                sb.Append("},4000);");
+                sb.Append("setTimeout(function(){");
+                sb.Append("var pw=document.querySelector('input[type=password]');");
+                sb.Append("__rep('passwordField='+(pw?'yes':'no'));");
+                sb.Append("var btn=document.querySelector('#sign_in_up_submit')||document.querySelector('button[type=submit]');");
+                sb.Append("if(btn){var r=btn.getBoundingClientRect();");
+                sb.Append("__rep('submit='+Math.round(r.top)+'..'+Math.round(r.bottom)+' view='+innerHeight+' scroll='+document.documentElement.scrollHeight);}");
+                sb.Append("var t=(document.body.innerText||'').replace(/\\s+/g,' ');");
+                sb.Append("__rep('text='+t.slice(0,200));");
+                sb.Append("var eb=document.elementFromPoint(Math.round(innerWidth/2),innerHeight-30);");
+                sb.Append("__rep('atBottom='+(eb?eb.tagName+'.'+String(eb.className||''):'none')+' bg='+(eb?getComputedStyle(eb).backgroundColor:'')+' rect='+(eb?[Math.round(eb.getBoundingClientRect().top),Math.round(eb.getBoundingClientRect().height)].join(','):''));");
+                sb.Append("},12000);");
+            }
+            else if (authProbeMode == "none")
+            {
+                sb.Append("setTimeout(function(){var t=(document.body.innerText||'').replace(/\\s+/g,' ');");
+                sb.Append("__rep('text='+t.slice(0,200));");
+                sb.Append("var out=[];['main','.web-library-surface','.sign-in-up-form','#app','.entry-screen-title','.l-content'].forEach(function(sel){");
+                sb.Append("var e=document.querySelector(sel);out.push(sel+'='+(e?Math.round(e.getBoundingClientRect().height):'x'));});");
+                sb.Append("__rep('sizes '+out.join(' ')+' inner='+innerHeight+' scrollH='+document.documentElement.scrollHeight+' clientH='+document.documentElement.clientHeight);");
+                sb.Append("},6000);");
+            }
+            else
+            {
+                sb.Append("setTimeout(function(){");
+                sb.Append("var b=document.querySelector('[data-testid=\"sign_in_up_provider_google\"]');");
+                sb.Append("__rep('btn='+(b?'yes':'no'));if(b){try{b.click();__rep('clicked');}catch(e){__rep('clickerr='+e);}}");
+                sb.Append("},4000);");
+                sb.Append("setTimeout(function(){var t=(document.body.innerText||'');");
+                sb.Append("__rep('popupErr='+(t.toLowerCase().indexOf('popup')>=0));__rep('url='+location.href);},13000);");
+            }
+            sb.Append("}catch(e){}");
+            return sb.ToString();
+        }
+
+        /// <summary>Theme-only injection for popup windows: no page scripts, just the stylesheet.</summary>
+        string BuildCssBootstrap()
+        {
+            var sb = new StringBuilder();
+            sb.Append("(function(){try{var __CSS=");
+            sb.Append(JsonString(cssText));
+            sb.Append(";function __apply(){try{var s=window.__SCN_SHEET;");
+            sb.Append("if(!s||s.__css!==__CSS){s=new CSSStyleSheet();s.replaceSync(__CSS);s.__css=__CSS;window.__SCN_SHEET=s;}");
+            sb.Append("var a=document.adoptedStyleSheets,has=false;for(var i=0;i<a.length;i++){if(a[i]===s){has=true;break;}}");
+            sb.Append("if(!has){document.adoptedStyleSheets=a.concat([s]);}}catch(e){}}");
+            sb.Append("__apply();document.addEventListener('DOMContentLoaded',__apply);");
+            sb.Append("setTimeout(__apply,60);setTimeout(__apply,700);}catch(e){}})();");
             return sb.ToString();
         }
 
@@ -376,6 +567,10 @@ namespace SoundCloudNeon
                 // idle bars read as a stray row of dashes in an empty title bar
                 bar.Bars.Visible = playing;
             }
+            else if (p[0] == "authprobe")
+            {
+                authMessages.Add(msg);
+            }
             else if (p[0] == "jserr" || p[0] == "probe")
             {
                 var log = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".auto", "js-errors.log");
@@ -390,6 +585,21 @@ namespace SoundCloudNeon
 
         void OnNewWindow(object sender, CoreWebView2NewWindowRequestedEventArgs e)
         {
+            string opener = null;
+            try
+            {
+                if (e.OriginalSourceFrameInfo != null) opener = e.OriginalSourceFrameInfo.Source;
+            }
+            catch { }
+
+            if (NeedsPopup(e.Uri, opener))
+            {
+                e.Handled = true;
+                var deferral = e.GetDeferral();
+                OpenPopupAsync(e, deferral);
+                return;
+            }
+
             e.Handled = true;
             Uri uri;
             if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out uri)) return;
@@ -400,7 +610,92 @@ namespace SoundCloudNeon
             }
             else
             {
-                try { Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true }); } catch { }
+                OpenExternal(e.Uri);
+            }
+        }
+
+        static void OpenExternal(string url)
+        {
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+        }
+
+        /// <summary>
+        /// window.open() from the auth frame or towards an identity provider has to become a
+        /// real popup: the sign-in page checks the return value and refuses to continue otherwise.
+        /// </summary>
+        static bool NeedsPopup(string raw, string opener)
+        {
+            Uri uri;
+            if (!Uri.TryCreate(raw, UriKind.Absolute, out uri)) return false;
+            var host = uri.Host.ToLowerInvariant();
+            var path = uri.AbsolutePath.ToLowerInvariant();
+
+            if (opener != null && opener.IndexOf("secure.soundcloud.com", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (host == "accounts.google.com" || host.EndsWith(".google.com") || host.EndsWith(".gstatic.com")) return true;
+            if (host.EndsWith("facebook.com") || host.EndsWith("apple.com")) return true;
+            if (host.EndsWith("soundcloud.com") && path.IndexOf("/signin/oauth", StringComparison.Ordinal) >= 0) return true;
+            return false;
+        }
+
+        async void OpenPopupAsync(CoreWebView2NewWindowRequestedEventArgs e, CoreWebView2Deferral deferral)
+        {
+            PopupWindow popup = null;
+            try
+            {
+                var size = new Size(1000, 780);
+                try
+                {
+                    var f = e.WindowFeatures;
+                    if (f != null && f.Width >= 320 && f.Height >= 320)
+                        size = new Size((int)f.Width, (int)f.Height + 40);
+                }
+                catch { }
+                // identity providers lay out badly in SoundCloud's 450x600 popup
+                if (size.Width < 520) size.Width = 520;
+                if (size.Height < 700) size.Height = 700;
+
+                var area = Screen.FromControl(this).WorkingArea;
+                size.Width = Math.Min(size.Width, area.Width - 40);
+                size.Height = Math.Min(size.Height, area.Height - 40);
+                var loc = new Point(
+                    Math.Max(area.Left, Left + (Width - size.Width) / 2),
+                    Math.Max(area.Top, Top + (Height - size.Height) / 2));
+
+                popup = new PopupWindow("SoundCloud Neon", size, loc);
+                popup.Owner = this;
+
+                await popup.Web.EnsureCoreWebView2Async(env);
+                var pc = popup.Web.CoreWebView2;
+                pc.Settings.AreDefaultContextMenusEnabled = false;
+                pc.Settings.IsStatusBarEnabled = false;
+                pc.Settings.IsPasswordAutosaveEnabled = true;
+                pc.Settings.IsGeneralAutofillEnabled = true;
+
+                Uri target;
+                bool own = Uri.TryCreate(e.Uri, UriKind.Absolute, out target) &&
+                           target.Host.EndsWith("soundcloud.com", StringComparison.OrdinalIgnoreCase);
+                if (own) await pc.AddScriptToExecuteOnDocumentCreatedAsync(BuildCssBootstrap());
+
+                pc.WindowCloseRequested += delegate { try { popup.Close(); } catch { } };
+                pc.DocumentTitleChanged += delegate { try { popup.SetTitle(pc.DocumentTitle); } catch { } };
+                pc.NewWindowRequested += delegate (object s2, CoreWebView2NewWindowRequestedEventArgs e2)
+                {
+                    e2.Handled = true;
+                    try { pc.Navigate(e2.Uri); } catch { }
+                };
+
+                e.NewWindow = pc;
+                popup.Show(this);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("popup failed: " + ex.Message);
+                try { if (popup != null) popup.Close(); } catch { }
+                try { web.CoreWebView2.Navigate(e.Uri); } catch { }
+            }
+            finally
+            {
+                try { deferral.Complete(); } catch { }
             }
         }
 
@@ -544,12 +839,17 @@ namespace SoundCloudNeon
                 File.WriteAllText(Path.Combine(outDir, "probe.json"), probe, Encoding.UTF8);
 
                 var styleJs =
-                    "(function(){var out=[];var sels=['.fullHero','.fullHero .backgroundGradient','.backgroundGradient__buffer','.backgroundGradient__imageOverlay','.fullHero__foreground','.soundTitle__title','.playControls__play','.playControls','.playControls__inner','.playControls__bg','.playbackSoundBadge','.l-about-main','.commentItem','.commentsList','.commentsList .lazyLoadingList__list','.l-about-right','.commentsList .loading','.commentsList__item','.truncatedAudioInfo','.truncatedAudioInfo__content','.listenDetails__partialInfo','.listenInfo','.commentsList__header','.commentsList__title','.commentsList__actualTitle','.commentsList__sortSelect'];" +
+                    "(function(){var out=[];var sels=['.fullHero','.fullHero .backgroundGradient','.backgroundGradient__buffer','.backgroundGradient__imageOverlay','.fullHero__foreground','.soundTitle__title','.playControls__play','.playControls','.playControls__inner','.playControls__bg','.playbackSoundBadge','.playControls__wrapper','.playControls__elements','.playControls__timeline','.playControls__soundBadge','.playbackSoundBadge__titleContextContainer','.playControls__volume','.l-about-main','.commentItem','.commentsList','.commentsList .lazyLoadingList__list','.l-about-right','.commentsList .loading','.commentsList__item','.truncatedAudioInfo','.truncatedAudioInfo__content','.listenDetails__partialInfo','.listenInfo','.commentsList__header','.commentsList__title','.commentsList__actualTitle','.commentsList__sortSelect'];" +
                     "for(var i=0;i<sels.length;i++){var el=document.querySelector(sels[i]);if(!el){out.push(sels[i]+' : NONE');continue;}" +
                     "var c=getComputedStyle(el),b=el.getBoundingClientRect();" +
                     "out.push(sels[i]+' | bg='+c.backgroundColor+' | img='+c.backgroundImage.slice(0,120)+' | filter='+c.filter+' | op='+c.opacity+' | size='+c.fontSize+' | rect='+[Math.round(b.x),Math.round(b.y),Math.round(b.width),Math.round(b.height)].join(',')+' | z='+c.zIndex+' | vis='+c.visibility);}" +
                     "var tw=document.querySelector('.truncatedAudioInfo__wrapper');if(tw){var ca=getComputedStyle(tw,'::after');out.push('trunc-after | img='+ca.backgroundImage.slice(0,140)+' | bg='+ca.backgroundColor+' | h='+ca.height+' | disp='+ca.display);}" +
                     "var h=document.elementFromPoint(Math.round(innerWidth/2),innerHeight-20);out.push('hit@center,'+(innerHeight-20)+' = '+(h?h.tagName+'.'+(h.className&&h.className.baseVal!==undefined?h.className.baseVal:h.className):'none'));" +
+                    "var be=[],all=document.body.getElementsByTagName('*');" +
+                    "for(var i=0;i<all.length;i++){var er=all[i].getBoundingClientRect();if(er.height<4||er.bottom<innerHeight-40||er.top>innerHeight)continue;" +
+                    "var ec=getComputedStyle(all[i]);if(ec.backgroundColor==='rgba(0, 0, 0, 0)'&&ec.backgroundImage==='none')continue;" +
+                    "be.push(all[i].tagName+'.'+(all[i].className&&all[i].className.baseVal!==undefined?all[i].className.baseVal:all[i].className)+' | '+ec.backgroundColor+' | '+ec.backgroundImage.slice(0,70)+' | '+[Math.round(er.x),Math.round(er.y),Math.round(er.width),Math.round(er.height)].join(','));}" +
+                    "out.push('bottom:'+be.join(' ;; '));" +
                     "return out.join('\\n');})()";
                 var styleTxt = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(styleJs));
                 File.WriteAllText(Path.Combine(outDir, "styles-probe.txt"), styleTxt, Encoding.UTF8);

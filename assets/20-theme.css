@@ -410,36 +410,109 @@ input:focus, .sc-input:focus {
 .l-listen-wrapper .sound:hover { background: rgba(255, 255, 255, 0.04) !important; }
 
 /* ============================================================
-   PLAYER BAR
+   PLAYER BAR — floating glass pill
+   (layout inspired by SoundCloud-Desktop's NowPlayingBar)
    ============================================================ */
 .playControls {
   background: transparent !important;
-  border-top: 1px solid rgba(170, 130, 255, 0.14) !important;
-  box-shadow: 0 -30px 70px -40px rgba(0, 0, 0, 1) !important;
-}
-.playControls__bg {
-  background: transparent !important;
-}
-.playControls__wrapper { background: transparent !important; }
-.playControls__inner {
-  background: linear-gradient(180deg, rgba(10, 7, 20, 0.98), rgba(6, 4, 12, 1)) !important;
-  -webkit-backdrop-filter: blur(30px) saturate(160%);
-  backdrop-filter: blur(30px) saturate(160%);
-}
-.playControls::before {
-  content: "";
-  position: absolute; top: -1px; left: 0; right: 0; height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255, 45, 149, 0.75), rgba(160, 75, 255, 0.75), transparent);
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 10px 16px 14px !important;
+  box-sizing: border-box !important;
   pointer-events: none;
 }
-.playControls__wrapper { background: transparent !important; }
+.playControls__bg { display: none !important; }
+/* the stock bar slides itself out by its own height; the taller pill would leave
+   a strip of glass at the bottom edge, so hide it outright when nothing plays */
+.playControls:not(.m-visible) .playControls__inner {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+.playControls.m-visible .playControls__inner { visibility: visible !important; opacity: 1 !important; }
+
+.playControls__inner {
+  pointer-events: auto;
+  width: min(980px, 100%) !important;
+  margin: 0 auto !important;
+  height: auto !important;
+  border-radius: 26px !important;
+  border: 1px solid rgba(170, 130, 255, 0.18) !important;
+  background:
+    radial-gradient(120% 140% at 50% 130%, rgba(255, 45, 149, 0.14), transparent 62%),
+    linear-gradient(180deg, rgba(24, 16, 40, 0.88), rgba(9, 5, 18, 0.95)) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
+  backdrop-filter: blur(28px) saturate(170%);
+  box-shadow:
+    0 30px 70px -24px rgba(0, 0, 0, 0.9),
+    0 0 56px -26px rgba(255, 45, 149, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07) !important;
+  transition: box-shadow .4s ease;
+}
+html.scn-playing .playControls__inner {
+  box-shadow:
+    0 30px 70px -24px rgba(0, 0, 0, 0.9),
+    0 0 72px -18px rgba(255, 45, 149, 0.6),
+    0 0 120px -40px rgba(140, 70, 255, 0.7),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+
+.playControls__wrapper {
+  background: transparent !important;
+  height: auto !important;
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  box-sizing: border-box !important;
+  padding: 10px 16px 10px !important;
+}
+.playControls__elements {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  height: auto !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+  gap: 4px 10px !important;
+}
 
 .playControls__control { color: var(--scn-muted) !important; transition: color .15s ease, transform .15s ease; }
 .playControls__control:hover { color: #fff !important; transform: scale(1.06); }
+.playControls__control.sc-button-toggled,
+.playControls__control .m-active { color: #ff6fc4 !important; }
+
+/* one row: track · transport · volume; the timeline drops to its own lane */
+.playControls__soundBadge { order: 1; width: 320px !important; flex: 0 1 320px !important; height: 52px !important; min-width: 0 !important;
+  padding-right: 14px; border-right: 1px solid rgba(255, 255, 255, 0.08); }
+.playControls__prev { order: 2; }
+.playControls__play { order: 3; }
+.playControls__next { order: 4; }
+.playControls__shuffle { order: 5; display: flex; }
+.playControls__repeat { order: 6; display: flex; }
+.playControls__volume { order: 7; margin-left: auto !important; padding-left: 14px; border-left: 1px solid rgba(255, 255, 255, 0.08); }
+.playControls__panel { order: 8; }
+.playControls__timeline {
+  order: 20;
+  flex: 1 0 100% !important;
+  margin: 0 !important;
+  padding-top: 2px;
+}
+
+.playControls__prev,
+.playControls__next {
+  width: 34px !important;
+  height: 34px !important;
+  min-width: 34px !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+}
+.playControls__prev svg, .playControls__next svg { width: 18px !important; height: 18px !important; }
 
 .playControls__play {
-  width: 40px !important;
-  height: 40px !important;
+  width: 44px !important;
+  height: 44px !important;
+  min-width: 44px !important;
   border-radius: 50% !important;
   background: var(--scn-grad-btn) !important;
   color: #fff !important;
@@ -451,9 +524,15 @@ input:focus, .sc-input:focus {
   filter: brightness(1.08);
   box-shadow: 0 16px 36px -10px rgba(255, 45, 149, 1), inset 0 1px 0 rgba(255, 255, 255, 0.3) !important;
 }
+.playControls__play svg { width: 20px !important; height: 20px !important; }
 
-.playbackTimeline { font-variant-numeric: tabular-nums; }
-.playbackTimeline__progressWrapper { border-radius: 999px; }
+.playControls__shuffle .sc-button,
+.playControls__repeat .sc-button { background: transparent !important; color: var(--scn-muted) !important; }
+.playControls__shuffle .sc-button:hover,
+.playControls__repeat .sc-button:hover { color: #fff !important; }
+
+.playbackTimeline { font-variant-numeric: tabular-nums; width: 100%; }
+.playbackTimeline__progressWrapper { border-radius: 999px; margin: 0 10px !important; }
 .playbackTimeline__progressBackground {
   height: 3px !important;
   border-radius: 999px !important;
@@ -472,25 +551,52 @@ input:focus, .sc-input:focus {
   color: var(--scn-muted) !important;
   font-size: 11px !important;
   letter-spacing: .02em;
+  min-width: 34px;
 }
+.playbackTimeline__duration { text-align: right; }
 
 .volume__sliderProgress { background: var(--scn-grad) !important; border-radius: 4px; }
 .volume__sliderHandle { background: #fff !important; border-color: rgba(255, 45, 149, 0.9) !important; box-shadow: 0 0 14px rgba(255, 45, 149, 0.8); }
 
+.playbackSoundBadge__avatar { position: relative !important; }
 .playbackSoundBadge__avatar span,
 .playbackSoundBadge__avatar img {
-  border-radius: 9px !important;
-  box-shadow: 0 6px 18px -8px rgba(0, 0, 0, 1), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  border-radius: 13px !important;
+  box-shadow: 0 8px 20px -8px rgba(0, 0, 0, 0.8), inset 0 0 0 1px rgba(255, 255, 255, 0.1) !important;
 }
-.playbackSoundBadge__titleLink { color: var(--scn-text) !important; }
-.playbackSoundBadge__lightLink { color: var(--scn-muted) !important; }
+.playbackSoundBadge__titleContextContainer { max-width: 210px !important; flex: 1 1 auto !important; min-width: 0 !important; }
+.playbackSoundBadge__titleLink { color: rgba(255, 255, 255, 0.95) !important; font-weight: 600 !important; font-size: 13px !important; }
+.playbackSoundBadge__lightLink { color: rgba(255, 255, 255, 0.5) !important; font-size: 11px !important; font-weight: 500 !important; }
 .playbackSoundBadge__lightLink:hover { color: #ff9ad6 !important; }
 
-.queue__panel, .playControlsPanel {
-  background: rgba(13, 9, 24, 0.92) !important;
-  border: 1px solid var(--scn-line) !important;
-  border-radius: 14px 14px 0 0 !important;
+/* mini equalizer over the artwork, like the reference player */
+.scn-eq {
+  position: absolute; left: 6px; bottom: 6px; z-index: 3;
+  display: flex; align-items: flex-end; gap: 1.5px; height: 11px;
+  opacity: 0; transition: opacity .3s ease; pointer-events: none;
 }
+html.scn-playing .scn-eq { opacity: 1; }
+.scn-eq b {
+  width: 2px; height: 11px; border-radius: 1px; background: #fff;
+  box-shadow: 0 0 6px rgba(255, 45, 149, 0.9);
+  transform: scaleY(.32); transform-origin: bottom;
+  animation: scn-eq 900ms ease-in-out infinite;
+}
+.scn-eq b:nth-child(2) { animation-delay: -560ms; }
+.scn-eq b:nth-child(3) { animation-delay: -80ms; }
+.scn-eq b:nth-child(4) { animation-delay: -380ms; }
+@keyframes scn-eq { 0%, 100% { transform: scaleY(.32); } 50% { transform: scaleY(1); } }
+
+.queue__panel, .playControlsPanel {
+  background: rgba(13, 9, 24, 0.94) !important;
+  border: 1px solid var(--scn-line) !important;
+  border-radius: 18px !important;
+  box-shadow: 0 30px 70px -24px rgba(0, 0, 0, 0.9);
+}
+.playControls__queue { bottom: calc(100% + 12px) !important; }
+
+/* the floating pill is taller than the stock bar, keep page content clear of it */
+body:has(.playControls.m-visible) { padding-bottom: 118px !important; }
 
 /* ============================================================
    GENERIC CARDS / LISTS
@@ -869,20 +975,22 @@ a { text-decoration: none !important; }
 
 
 /* ============================================================
-   SIGN-IN PAGE - the auth iframe is a fixed 450x888 panel
+   SIGN-IN PAGE - the auth iframe is a floating card sized to its own content
    ============================================================ */
 .webAuthContainerWrapper {
-  top: 64px !important;
   left: 0 !important;
   right: 0 !important;
   display: flex !important;
   justify-content: center !important;
-  padding: 10px 0 0 !important;
+  padding: 0 !important;
   pointer-events: none;
 }
+/* standalone /signin page: clear the site header; the modal sets its own offset */
+body:has(.l-signin) .webAuthContainerWrapper { top: 64px !important; }
 .webAuthContainerWrapper iframe {
-  height: min(640px, calc(100vh - 190px)) !important;
+  height: min(820px, calc(100vh - 130px)) !important;
   border-radius: 24px !important;
+  background-color: #0b0718 !important;
   pointer-events: auto;
   box-shadow:
     0 40px 110px -55px rgba(255, 45, 149, 0.65),
@@ -892,6 +1000,39 @@ a { text-decoration: none !important; }
 .l-signin .l-footer { display: none !important; }
 .l-signin .l-footer a { color: var(--scn-muted) !important; }
 .l-signin .l-footer a:hover { color: #ff9ad6 !important; }
+
+/* the modal auth card keeps a stock spacer above the iframe; the iframe already
+   brings its own padding, so the spacer only shows up as an empty band */
+.webAuthContainer { padding-top: 0 !important; }
+.webAuthContainerWrapper { padding-top: 0 !important; }
+
+/* in the modal flow the iframe itself is the card: drop the stock panel behind it,
+   otherwise its leftover bottom padding shows as a second band under the form */
+body:has(.webAuthContainerWrapper) .modal__modal {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* the consent banner sits on top of the sign-in card and hides the password field;
+   nothing on this page needs it, so keep it away from the auth flow */
+body:has(.l-signin) #onetrust-consent-sdk,
+body:has(.l-signin) .onetrust-pc-dark-filter,
+body:has(.webAuthContainerWrapper) #onetrust-consent-sdk,
+body:has(.webAuthContainerWrapper) .onetrust-pc-dark-filter { display: none !important; }
+
+/* the page behind the card is just the gradient; SoundCloud's layout boxes would
+   otherwise show as a lighter panel hanging below the card */
+.l-signin .l-content,
+.l-signin .l-main,
+.l-signin .l-one-column,
+.l-signin .l-top,
+.webAuthContainer,
+.webAuthContainer__spacer {
+  background: none !important;
+  box-shadow: none !important;
+  border: none !important;
+}
 
 
 

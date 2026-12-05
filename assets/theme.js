@@ -29,6 +29,16 @@
     }
   }
 
+  /* ---------- mini equalizer on the player artwork ---------- */
+  function ensureEq() {
+    var av = document.querySelector('.playbackSoundBadge__avatar');
+    if (!av || av.querySelector('.scn-eq')) return;
+    var eq = document.createElement('span');
+    eq.className = 'scn-eq';
+    for (var i = 0; i < 4; i++) eq.appendChild(document.createElement('b'));
+    av.appendChild(eq);
+  }
+
   /* ---------- route ---------- */
   var STATIC = /^\/(discover|stream|search|upload|you|library|likes|playlists|settings|charts|pages|terms|imprint|jobs|creators|artists|pro|checkout|login|signup|logout|connect|notifications|messages|feed|insights|tracks|explore|genres|tags|popular)/i;
 
@@ -132,7 +142,11 @@
       el.classList.remove('scn-has-art');
     }
 
-    var payload = 'state|' + clean(title) + '|' + clean(artist) + '|' + (art ? '1' : '0') + '|' + (isPlaying() ? '1' : '0');
+    var playing = isPlaying();
+    if (el) el.classList.toggle('scn-playing', playing);
+    ensureEq();
+
+    var payload = 'state|' + clean(title) + '|' + clean(artist) + '|' + (art ? '1' : '0') + '|' + (playing ? '1' : '0');
     if (payload !== lastSent) { lastSent = payload; post(payload); }
   }
 

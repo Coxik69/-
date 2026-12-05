@@ -17,9 +17,16 @@ namespace SoundCloudNeon
 
             bool auto = Array.IndexOf(args, "--auto") >= 0;
             bool noPlay = Array.IndexOf(args, "--noplay") >= 0;
+            string authProbe = null;
             string url = null;
+            string profile = null;
             foreach (var a in args)
+            {
                 if (a.StartsWith("--url=", StringComparison.OrdinalIgnoreCase)) url = a.Substring(6);
+                else if (a.StartsWith("--profile=", StringComparison.OrdinalIgnoreCase)) profile = a.Substring(10);
+                else if (a.Equals("--authprobe", StringComparison.OrdinalIgnoreCase)) authProbe = "google";
+                else if (a.StartsWith("--authprobe=", StringComparison.OrdinalIgnoreCase)) authProbe = a.Substring(12);
+            }
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -39,12 +46,12 @@ namespace SoundCloudNeon
                             return;
                         }
                     }
-                    Application.Run(new MainForm(false, url, noPlay));
+                    Application.Run(new MainForm(false, url, noPlay, profile, authProbe));
                 }
             }
             else
             {
-                Application.Run(new MainForm(true, url, noPlay));
+                Application.Run(new MainForm(true, url, noPlay, profile, authProbe));
             }
         }
     }
