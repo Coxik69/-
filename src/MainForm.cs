@@ -26,6 +26,8 @@ namespace SoundCloudNeon
         readonly string authProbeMode;
         readonly string startUrl;
         readonly bool noPlay;
+        readonly bool fullProbe;
+        readonly bool settingsProbe;
 
         CoreWebView2Environment env;
         readonly System.Collections.Generic.List<string> authMessages = new System.Collections.Generic.List<string>();
@@ -33,12 +35,14 @@ namespace SoundCloudNeon
         string jsText = "";
         string scriptId;
 
-        public MainForm(bool auto, string url, bool noPlay, string profile, string authProbeMode)
+        public MainForm(bool auto, string url, bool noPlay, string profile, string authProbeMode, bool fullProbe = false, bool settingsProbe = false)
         {
             autoMode = auto;
             this.authProbeMode = authProbeMode;
             authProbe = !string.IsNullOrEmpty(authProbeMode);
             this.noPlay = noPlay;
+            this.fullProbe = fullProbe;
+            this.settingsProbe = settingsProbe;
             startUrl = string.IsNullOrWhiteSpace(url) ? START_URL : url;
 
             assetsDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets");
@@ -78,9 +82,12 @@ namespace SoundCloudNeon
             bar.Min.Click += (s, e) => WindowState = FormWindowState.Minimized;
             bar.Max.Click += (s, e) => ToggleMaximize();
             bar.Close.Click += (s, e) => Close();
+            bar.Home.Click += (s, e) => GoHome();
+            bar.Brand.Click += (s, e) => GoHome();
+            bar.Badge.Click += (s, e) => GoHome();
             bar.MouseDoubleClick += (s, e) => { if (e.Button == MouseButtons.Left) ToggleMaximize(); };
 
-            foreach (Control c in new Control[] { bar, bar.Brand, bar.Badge, bar.Track, bar.Sub, bar.Bars })
+            foreach (Control c in new Control[] { bar, bar.Track, bar.Sub, bar.Bars })
             {
                 if (c == bar) continue;
                 c.MouseDown += DragWindow;
@@ -89,6 +96,14 @@ namespace SoundCloudNeon
             bar.MouseDown += DragWindow;
 
             KeyDown += OnKeyDown;
+        }
+
+        /// <summary>Home button in the title bar and Alt+Home both return to the discovery screen.</summary>
+        void GoHome()
+        {
+            var core = web.CoreWebView2;
+            if (core == null) return;
+            try { core.Navigate("https://soundcloud.com/discover"); } catch { }
         }
 
         void ToggleMaximize()
@@ -114,6 +129,7 @@ namespace SoundCloudNeon
             else if (e.Control && e.Shift && e.KeyCode == Keys.R) { LoadThemeFiles(); RegisterInjectionAsync(core).ContinueWith(delegate { core.Reload(); }); e.Handled = true; }
             else if (e.Control && e.Alt && e.KeyCode == Keys.D) { DumpDiagnosticsAsync(); e.Handled = true; }
             else if (e.KeyCode == Keys.F11) { ToggleFullScreen(); e.Handled = true; }
+            else if (e.Alt && e.KeyCode == Keys.Home) { GoHome(); e.Handled = true; }
         }
 
         bool chromeHidden;
@@ -795,6 +811,26 @@ namespace SoundCloudNeon
                 catch { }
             }
             await Task.Delay(5000);
+            if (fullProbe)
+            {
+                try
+                {
+                    await web.CoreWebView2.ExecuteScriptAsync(
+                        "(function(){var b=document.getElementById('scn-expand');if(!b)return 'none';b.click();return 'full';})()");
+                }
+                catch { }
+                await Task.Delay(1500);
+            }
+            if (settingsProbe)
+            {
+                try
+                {
+                    await web.CoreWebView2.ExecuteScriptAsync(
+                        "(function(){var b=document.getElementById('scn-gear');if(!b)return 'none';b.click();return 'settings';})()");
+                }
+                catch { }
+                await Task.Delay(1200);
+            }
             try { await web.CoreWebView2.ExecuteScriptAsync("window.scrollTo(0,0);"); } catch { }
             await Task.Delay(700);
             await DumpDiagnosticsAsync(outDir);
@@ -834,12 +870,18 @@ namespace SoundCloudNeon
                     "r.size=innerWidth+'x'+innerHeight;r.text=(document.body.innerText||'').slice(0,200);" +
                     "var h=document.querySelector('[class*=fullHero]');if(h){var b=h.getBoundingClientRect();r.hero=[Math.round(b.x),Math.round(b.y),Math.round(b.width),Math.round(b.height)];}" +
                     "var bt=document.querySelector('.sc-button-primary');r.btn=bt?getComputedStyle(bt).backgroundImage:'none';" +
+                    "r.audio=window.__SCN_AUDIO__?(window.__SCN_AUDIO__.ctx?('ctx:'+window.__SCN_AUDIO__.ctx.state):'noctx'):'nohook';" +
+                    "r.audioCfg=window.__SCN_AUDIO_CFG__||null;" +
+                    "r.audioEq=(window.__SCN_AUDIO__&&window.__SCN_AUDIO__.chain)?{bass:window.__SCN_AUDIO__.chain.low.gain.value,mid:window.__SCN_AUDIO__.chain.mid.gain.value,treble:window.__SCN_AUDIO__.chain.high.gain.value,master:window.__SCN_AUDIO__.chain.master.gain.value}:null;" +
+                    "r.playerFull=document.documentElement.classList.contains('scn-player-full');" +
+                    "r.scnBtns=document.querySelectorAll('.scn-pbtn').length;" +
+                    "r.settings=!!document.getElementById('scn-settings');" +
                     "}catch(e){r.err=String(e);}return JSON.stringify(r);})()";
                 var probe = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(probeJs));
                 File.WriteAllText(Path.Combine(outDir, "probe.json"), probe, Encoding.UTF8);
 
                 var styleJs =
-                    "(function(){var out=[];var sels=['.fullHero','.fullHero .backgroundGradient','.backgroundGradient__buffer','.backgroundGradient__imageOverlay','.fullHero__foreground','.soundTitle__title','.playControls__play','.playControls','.playControls__inner','.playControls__bg','.playbackSoundBadge','.playControls__wrapper','.playControls__elements','.playControls__timeline','.playControls__soundBadge','.playbackSoundBadge__titleContextContainer','.playControls__volume','.l-about-main','.commentItem','.commentsList','.commentsList .lazyLoadingList__list','.l-about-right','.commentsList .loading','.commentsList__item','.truncatedAudioInfo','.truncatedAudioInfo__content','.listenDetails__partialInfo','.listenInfo','.commentsList__header','.commentsList__title','.commentsList__actualTitle','.commentsList__sortSelect'];" +
+                    "(function(){var out=[];var sels=['.fullHero','.fullHero .backgroundGradient','.backgroundGradient__buffer','.backgroundGradient__imageOverlay','.fullHero__foreground','.soundTitle__title','.playControls__play','.playControls','.playControls__inner','.playControls__bg','.playbackSoundBadge','.playControls__wrapper','.playControls__elements','.playControls__timeline','.playControls__soundBadge','.playbackSoundBadge__titleContextContainer','.playControls__volume','.scn-pbtn','.scn-expand','.scn-gear','#scn-settings','.l-about-main','.commentItem','.commentsList','.commentsList .lazyLoadingList__list','.l-about-right','.commentsList .loading','.commentsList__item','.truncatedAudioInfo','.truncatedAudioInfo__content','.listenDetails__partialInfo','.listenInfo','.commentsList__header','.commentsList__title','.commentsList__actualTitle','.commentsList__sortSelect'];" +
                     "for(var i=0;i<sels.length;i++){var el=document.querySelector(sels[i]);if(!el){out.push(sels[i]+' : NONE');continue;}" +
                     "var c=getComputedStyle(el),b=el.getBoundingClientRect();" +
                     "out.push(sels[i]+' | bg='+c.backgroundColor+' | img='+c.backgroundImage.slice(0,120)+' | filter='+c.filter+' | op='+c.opacity+' | size='+c.fontSize+' | rect='+[Math.round(b.x),Math.round(b.y),Math.round(b.width),Math.round(b.height)].join(',')+' | z='+c.zIndex+' | vis='+c.visibility);}" +

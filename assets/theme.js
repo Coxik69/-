@@ -9,6 +9,229 @@
     try { if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(msg); } catch (e) { }
   };
 
+  /* ============================================================
+     AUDIO — 3-band equalizer + smooth end-of-track transition
+     SoundCloud renders through Web Audio, so the only entry point is
+     to wrap AudioContext and reroute every node that reaches the
+     destination through a small filter chain. All of it is best
+     effort: if the page changes shape, playback stays untouched.
+     ============================================================ */
+  var AUDIO_KEY = 'scn-audio-v1';
+  var audioCfg = loadAudioCfg();
+  var audio = { ctx: null, chain: null, fadeOut: false, fadeAt: 0, advancing: false, lastKey: '' };
+
+  function clampDb(v) {
+    v = Number(v);
+    if (!isFinite(v)) return 0;
+    return Math.max(-12, Math.min(12, Math.round(v)));
+  }
+
+  function loadAudioCfg() {
+    var d = { bass: 0, mid: 0, treble: 0, crossfade: 0 };
+    try {
+      var raw = localStorage.getItem(AUDIO_KEY);
+      if (raw) {
+        var o = JSON.parse(raw) || {};
+        d.bass = clampDb(o.bass);
+        d.mid = clampDb(o.mid);
+        d.treble = clampDb(o.treble);
+        d.crossfade = Math.max(0, Math.min(12, Math.round(Number(o.crossfade) || 0)));
+      }
+    } catch (e) { }
+    return d;
+  }
+
+  function saveAudioCfg() {
+    try { localStorage.setItem(AUDIO_KEY, JSON.stringify(audioCfg)); } catch (e) { }
+  }
+
+  function installAudioHook() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC || AC.__scnWrapped || !window.AudioNode) return;
+      var proto = window.AudioNode.prototype;
+      var origConnect = proto.connect;
+      if (!proto.__scnConnect) {
+        proto.connect = function (dest) {
+          try {
+            var ctx = this.context;
+            if (dest && ctx && dest === ctx.destination && ctx.__scnChain && this !== ctx.__scnChain.master) {
+              return origConnect.call(this, ctx.__scnChain.low);
+            }
+          } catch (e) { }
+          return origConnect.apply(this, arguments);
+        };
+        proto.__scnConnect = true;
+      }
+
+      function chainFor(ctx) {
+        if (!ctx) return null;
+        if (ctx.__scnChain) return ctx.__scnChain;
+        try {
+          var low = ctx.createBiquadFilter();
+          low.type = 'lowshelf';
+          low.frequency.value = 120;
+          var mid = ctx.createBiquadFilter();
+          mid.type = 'peaking';
+          mid.frequency.value = 1000;
+          mid.Q.value = 0.9;
+          var high = ctx.createBiquadFilter();
+          high.type = 'highshelf';
+          high.frequency.value = 7000;
+          var limiter = ctx.createDynamicsCompressor();
+          limiter.threshold.value = -1.5;
+          limiter.knee.value = 0;
+          limiter.ratio.value = 12;
+          limiter.attack.value = 0.003;
+          limiter.release.value = 0.25;
+          var master = ctx.createGain();
+          master.gain.value = 1;
+          low.connect(mid);
+          mid.connect(high);
+          high.connect(limiter);
+          limiter.connect(master);
+          origConnect.call(master, ctx.destination);
+          ctx.__scnChain = { low: low, mid: mid, high: high, limiter: limiter, master: master };
+          audio.ctx = ctx;
+          audio.chain = ctx.__scnChain;
+          applyEq();
+        } catch (e) { }
+        return ctx.__scnChain || null;
+      }
+
+      var Wrapped = new Proxy(AC, {
+        construct: function (target, args) {
+          var ctx = Reflect.construct(target, args, target);
+          try { chainFor(ctx); } catch (e) { }
+          return ctx;
+        }
+      });
+      AC.__scnWrapped = true;
+      try { window.AudioContext = Wrapped; } catch (e) { }
+      try { if (window.webkitAudioContext === AC) window.webkitAudioContext = Wrapped; } catch (e) { }
+    } catch (e) { }
+  }
+
+  function applyEq() {
+    var c = audio.chain, ctx = audio.ctx;
+    if (!c || !ctx) return;
+    try {
+      var t = ctx.currentTime;
+      c.low.gain.setTargetAtTime(audioCfg.bass, t, 0.04);
+      c.mid.gain.setTargetAtTime(audioCfg.mid, t, 0.04);
+      c.high.gain.setTargetAtTime(audioCfg.treble, t, 0.04);
+    } catch (e) { }
+  }
+
+  function setMaster(value, seconds) {
+    var c = audio.chain, ctx = audio.ctx;
+    if (!c || !ctx) return;
+    try {
+      var g = c.master.gain, t = ctx.currentTime;
+      var target = Math.max(0.0001, Math.min(1, value));
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(Math.max(0.0001, Math.min(1, g.value)), t);
+      if (seconds > 0) g.linearRampToValueAtTime(target, t + seconds);
+      else g.setValueAtTime(target, t);
+    } catch (e) { }
+  }
+
+  function progress() {
+    var w = document.querySelector('.playbackTimeline__progressWrapper');
+    if (!w) return null;
+    var now = parseFloat(w.getAttribute('aria-valuenow'));
+    var max = parseFloat(w.getAttribute('aria-valuemax'));
+    if (!isFinite(now) || !isFinite(max) || max <= 0) return null;
+    return { now: now, max: max };
+  }
+
+  function trackKey() {
+    var a = document.querySelector('.playbackSoundBadge__titleLink');
+    if (!a) return '';
+    return (a.getAttribute('href') || '') + '|' + (a.getAttribute('title') || '');
+  }
+
+  function canNext() {
+    var b = document.querySelector('.playControls__next');
+    if (!b || b.disabled) return false;
+    if (b.getAttribute('aria-disabled') === 'true') return false;
+    var cn = ' ' + (b.className || '') + ' ';
+    if (cn.indexOf(' sc-button-disabled ') >= 0 || cn.indexOf(' disabled ') >= 0) return false;
+    return true;
+  }
+
+  function tickAudio(playing) {
+    var key = trackKey();
+    if (key && audio.lastKey && key !== audio.lastKey) {
+      var wasFading = audio.fadeOut;
+      audio.lastKey = key;
+      audio.fadeOut = false;
+      audio.advancing = false;
+      if (wasFading && audioCfg.crossfade > 0) {
+        setMaster(0.0001, 0);
+        setMaster(1, Math.min(audioCfg.crossfade, 8));
+      } else {
+        setMaster(1, 0.15);
+      }
+      return;
+    }
+    if (key) audio.lastKey = key;
+    if (!audio.chain) return;
+
+    if (audioCfg.crossfade <= 0) {
+      if (audio.fadeOut) { audio.fadeOut = false; setMaster(1, 0.2); }
+      return;
+    }
+    if (!playing) {
+      if (audio.fadeOut) { audio.fadeOut = false; audio.advancing = false; setMaster(1, 0.2); }
+      return;
+    }
+
+    var p = progress();
+    if (!p) return;
+    var remain = p.max - p.now;
+
+    if (audio.advancing && p.now < 1.5) {
+      // repeat-one restarts the same track, so the key does not change
+      audio.fadeOut = false;
+      audio.advancing = false;
+      setMaster(0.0001, 0);
+      setMaster(1, Math.min(audioCfg.crossfade, 8));
+      return;
+    }
+
+    if (audio.fadeOut && Date.now() - audio.fadeAt > (audioCfg.crossfade + 3) * 1000) {
+      audio.fadeOut = false;
+      audio.advancing = false;
+      setMaster(1, 0.4);
+      return;
+    }
+    if (audio.fadeOut && remain > audioCfg.crossfade + 1.5) {
+      audio.fadeOut = false;
+      audio.advancing = false;
+      setMaster(1, 0.25);
+      return;
+    }
+    if (remain <= 0.25) return;
+
+    if (!audio.fadeOut && remain <= audioCfg.crossfade && canNext()) {
+      audio.fadeOut = true;
+      audio.fadeAt = Date.now();
+      audio.advancing = false;
+      setMaster(1, 0);
+      setMaster(0.0001, Math.min(audioCfg.crossfade, Math.max(0.6, remain)));
+    }
+    if (audio.fadeOut && !audio.advancing && remain <= 0.2 && canNext()) {
+      audio.advancing = true;
+      try { document.querySelector('.playControls__next').click(); } catch (e) { }
+    }
+  }
+
+  installAudioHook();
+  window.__SCN_AUDIO__ = audio;
+  window.__SCN_AUDIO_CFG__ = audioCfg;
+  window.__SCN_APPLY_AUDIO__ = function () { saveAudioCfg(); applyEq(); };
+
   function R() { return document.documentElement; }
 
   /* ---------- ambient layers ---------- */
@@ -38,6 +261,256 @@
     for (var i = 0; i < 4; i++) eq.appendChild(document.createElement('b'));
     av.appendChild(eq);
   }
+
+  /* ============================================================
+     PLAYER UI — full-screen mode, sound settings, home link
+     ============================================================ */
+  var SCN_ICONS = {
+    expand: '<svg viewBox="0 0 16 16"><path d="M6.2 2H2v4.2M9.8 2H14v4.2M6.2 14H2V9.8M9.8 14H14V9.8"/></svg>',
+    gear: '<svg viewBox="0 0 16 16"><path d="M2 4h6M11 4h3M2 8h2M7 8h7M2 12h8M13 12h1"/><circle cx="9.5" cy="4" r="1.6"/><circle cx="5.5" cy="8" r="1.6"/><circle cx="11.5" cy="12" r="1.6"/></svg>',
+    close: '<svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+    home: '<svg viewBox="0 0 16 16"><path d="M2.4 7.2 8 2.4l5.6 4.8V14H9.6v-3.8H6.4V14H2.4z"/></svg>'
+  };
+  var SCN_HOME_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.7 1.9 6.9v7.4h4.3V9.7h3.6v4.6h4.3V6.9z" fill="currentColor"/></svg>';
+
+  function ensureHeaderHome() {
+    var a = document.querySelector('.header__navMenu a[data-menu-name="home"]');
+    if (!a) {
+      var left = document.querySelector('.header__left');
+      if (!left) return;
+      a = document.getElementById('scn-home-link');
+      if (!a) {
+        a = document.createElement('a');
+        a.id = 'scn-home-link';
+        a.href = '/discover';
+        a.title = 'Главная';
+        a.className = 'scn-home-link';
+        a.innerHTML = SCN_HOME_ICON + '<span>Главная</span>';
+        left.appendChild(a);
+      }
+    }
+    if (!a.getAttribute('data-scn-home')) {
+      a.setAttribute('data-scn-home', '1');
+      a.insertAdjacentHTML('afterbegin', SCN_HOME_ICON);
+    }
+    var active = location.pathname === '/' || /^\/discover/i.test(location.pathname);
+    a.classList.toggle('scn-home-active', active);
+  }
+
+  function scnBtn(id, cls, title, icon) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.id = id;
+    b.className = 'scn-pbtn ' + cls;
+    b.title = title;
+    b.setAttribute('aria-label', title);
+    b.innerHTML = icon;
+    return b;
+  }
+
+  function isFull() {
+    return document.documentElement.classList.contains('scn-player-full');
+  }
+
+  function setFull(on) {
+    var root = document.documentElement;
+    if (!root) return;
+    if (on) {
+      var pc = document.querySelector('.playControls');
+      if (!pc || !pc.classList.contains('m-visible')) return;
+      root.classList.add('scn-player-full');
+      closeSettings();
+    } else {
+      root.classList.remove('scn-player-full');
+    }
+  }
+
+  function updateFullState() {
+    if (!isFull()) return;
+    var pc = document.querySelector('.playControls');
+    if (!pc || !pc.classList.contains('m-visible')) document.documentElement.classList.remove('scn-player-full');
+  }
+
+  function ensurePlayerUi() {
+    var elements = document.querySelector('.playControls__elements');
+    if (!elements) return;
+
+    if (!document.getElementById('scn-expand')) {
+      var expand = scnBtn('scn-expand', 'scn-expand', 'Плеер на весь экран', SCN_ICONS.expand);
+      expand.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        setFull(!isFull());
+      });
+      elements.appendChild(expand);
+    }
+
+    if (!document.getElementById('scn-gear')) {
+      var gear = scnBtn('scn-gear', 'scn-gear', 'Эквалайзер и переходы', SCN_ICONS.gear);
+      gear.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleSettings();
+      });
+      elements.appendChild(gear);
+    }
+
+    var inner = document.querySelector('.playControls__inner');
+    if (inner && !document.getElementById('scn-collapse')) {
+      var collapse = scnBtn('scn-collapse', 'scn-collapse', 'Свернуть плеер', SCN_ICONS.close);
+      collapse.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        setFull(false);
+      });
+      inner.appendChild(collapse);
+
+      var home = scnBtn('scn-home', 'scn-home', 'На главную', SCN_ICONS.home);
+      home.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        location.href = 'https://soundcloud.com/discover';
+      });
+      inner.appendChild(home);
+    }
+
+    ensureSettings();
+  }
+
+  function syncSettings() {
+    var wrap = document.getElementById('scn-settings');
+    if (!wrap) return;
+    ['bass', 'mid', 'treble', 'crossfade'].forEach(function (band) {
+      var inp = wrap.querySelector('input[data-band="' + band + '"]');
+      var lab = wrap.querySelector('[data-val="' + band + '"]');
+      if (inp) inp.value = String(audioCfg[band]);
+      if (lab) {
+        lab.textContent = band === 'crossfade'
+          ? (audioCfg.crossfade > 0 ? audioCfg.crossfade + ' с' : 'выкл')
+          : (audioCfg[band] > 0 ? '+' : '') + audioCfg[band] + ' дБ';
+      }
+    });
+  }
+
+  function ensureSettings() {
+    if (document.getElementById('scn-settings') || !document.body) return;
+    var wrap = document.createElement('div');
+    wrap.id = 'scn-settings';
+    wrap.className = 'scn-settings';
+    wrap.innerHTML =
+      '<div class="scn-settings__card" role="dialog" aria-modal="true" aria-label="Звук и переходы">' +
+        '<div class="scn-settings__head"><div><b>Звук и переходы</b><span>Эквалайзер и плавная смена трека</span></div>' +
+        '<button type="button" class="scn-settings__x" data-scn-close aria-label="Закрыть">×</button></div>' +
+        '<div class="scn-settings__body">' +
+          '<div class="scn-band"><label>Низкие</label><input type="range" min="-12" max="12" step="1" data-band="bass"><b data-val="bass">0 дБ</b></div>' +
+          '<div class="scn-band"><label>Средние</label><input type="range" min="-12" max="12" step="1" data-band="mid"><b data-val="mid">0 дБ</b></div>' +
+          '<div class="scn-band"><label>Высокие</label><input type="range" min="-12" max="12" step="1" data-band="treble"><b data-val="treble">0 дБ</b></div>' +
+          '<div class="scn-presets">' +
+            '<button type="button" data-preset="flat">Плоско</button>' +
+            '<button type="button" data-preset="bass">Басы</button>' +
+            '<button type="button" data-preset="vocal">Вокал</button>' +
+            '<button type="button" data-preset="edm">Электро</button>' +
+          '</div>' +
+          '<div class="scn-sep"></div>' +
+          '<div class="scn-band scn-band--fade"><label>Плавный переход</label><input type="range" min="0" max="12" step="1" data-band="crossfade"><b data-val="crossfade">выкл</b></div>' +
+          '<p class="scn-hint">В конце трека звук плавно затухает, а следующий трек появляется с нарастанием. 0 — выключено.</p>' +
+        '</div>' +
+        '<div class="scn-settings__foot"><button type="button" class="scn-ghost" data-scn-reset>Сбросить</button>' +
+        '<button type="button" class="scn-primary" data-scn-close>Готово</button></div>' +
+      '</div>';
+    document.body.appendChild(wrap);
+
+    wrap.addEventListener('keydown', function (e) { e.stopPropagation(); });
+    wrap.addEventListener('click', function (e) {
+      if (e.target === wrap) closeSettings();
+    });
+    var closers = wrap.querySelectorAll('[data-scn-close]');
+    for (var i = 0; i < closers.length; i++) closers[i].addEventListener('click', closeSettings);
+
+    var reset = wrap.querySelector('[data-scn-reset]');
+    if (reset) reset.addEventListener('click', function () {
+      audioCfg.bass = 0;
+      audioCfg.mid = 0;
+      audioCfg.treble = 0;
+      audioCfg.crossfade = 0;
+      saveAudioCfg();
+      applyEq();
+      setMaster(1, 0.2);
+      syncSettings();
+    });
+
+    var ranges = wrap.querySelectorAll('input[data-band]');
+    for (var r = 0; r < ranges.length; r++) {
+      (function (inp) {
+        inp.addEventListener('input', function () {
+          var band = inp.getAttribute('data-band');
+          var v = Number(inp.value) || 0;
+          if (band === 'crossfade') {
+            audioCfg.crossfade = Math.max(0, Math.min(12, Math.round(v)));
+            if (audioCfg.crossfade <= 0) { audio.fadeOut = false; setMaster(1, 0.2); }
+          } else {
+            audioCfg[band] = clampDb(v);
+            applyEq();
+          }
+          saveAudioCfg();
+          syncSettings();
+        });
+      })(ranges[r]);
+    }
+
+    var presets = wrap.querySelectorAll('[data-preset]');
+    for (var p = 0; p < presets.length; p++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          var name = btn.getAttribute('data-preset');
+          if (name === 'flat') { audioCfg.bass = 0; audioCfg.mid = 0; audioCfg.treble = 0; }
+          else if (name === 'bass') { audioCfg.bass = 8; audioCfg.mid = 1; audioCfg.treble = -2; }
+          else if (name === 'vocal') { audioCfg.bass = -2; audioCfg.mid = 5; audioCfg.treble = 2; }
+          else if (name === 'edm') { audioCfg.bass = 6; audioCfg.mid = 0; audioCfg.treble = 5; }
+          saveAudioCfg();
+          applyEq();
+          syncSettings();
+        });
+      })(presets[p]);
+    }
+
+    syncSettings();
+  }
+
+  function openSettings() {
+    ensureSettings();
+    var wrap = document.getElementById('scn-settings');
+    if (!wrap) return;
+    syncSettings();
+    wrap.classList.add('m-open');
+    document.documentElement.classList.add('scn-settings-open');
+  }
+
+  function closeSettings() {
+    var wrap = document.getElementById('scn-settings');
+    if (wrap) wrap.classList.remove('m-open');
+    document.documentElement.classList.remove('scn-settings-open');
+  }
+
+  function toggleSettings() {
+    var wrap = document.getElementById('scn-settings');
+    if (wrap && wrap.classList.contains('m-open')) closeSettings();
+    else openSettings();
+  }
+
+  window.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' && e.keyCode !== 27) return;
+    var wrap = document.getElementById('scn-settings');
+    if (wrap && wrap.classList.contains('m-open')) {
+      closeSettings();
+      e.stopPropagation();
+      return;
+    }
+    if (isFull()) {
+      setFull(false);
+      e.stopPropagation();
+    }
+  }, true);
 
   /* ---------- route ---------- */
   var STATIC = /^\/(discover|stream|search|upload|you|library|likes|playlists|settings|charts|pages|terms|imprint|jobs|creators|artists|pro|checkout|login|signup|logout|connect|notifications|messages|feed|insights|tracks|explore|genres|tags|popular)/i;
@@ -145,6 +618,7 @@
     var playing = isPlaying();
     if (el) el.classList.toggle('scn-playing', playing);
     ensureEq();
+    tickAudio(playing);
 
     var payload = 'state|' + clean(title) + '|' + clean(artist) + '|' + (art ? '1' : '0') + '|' + (playing ? '1' : '0');
     if (payload !== lastSent) { lastSent = payload; post(payload); }
@@ -168,7 +642,7 @@
     if (observer) observer.disconnect();
     observedRoot = el;
     observer = new MutationObserver(schedule);
-    observer.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'src'] });
+    observer.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'src', 'aria-valuenow'] });
   }
 
   function tick() {
@@ -178,6 +652,9 @@
       if (el && el.getAttribute('data-scn') !== '1') el.setAttribute('data-scn', '1');
       ensureObserver();
       ensureLayers();
+      ensureHeaderHome();
+      ensurePlayerUi();
+      updateFullState();
       updateState();
     } catch (e) { }
   }

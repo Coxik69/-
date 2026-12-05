@@ -8,7 +8,7 @@ namespace SoundCloudNeon
     /// <summary>Small window control button drawn by hand (minimize / maximize / close).</summary>
     internal sealed class CaptionButton : Control
     {
-        public enum Kind { Minimize, Maximize, Close, Restore }
+        public enum Kind { Minimize, Maximize, Close, Restore, Home }
         public Kind ButtonKind = Kind.Minimize;
 
         bool hover;
@@ -61,6 +61,14 @@ namespace SoundCloudNeon
                     case Kind.Close:
                         g.DrawLine(pen, cx - 5, cy - 5, cx + 5, cy + 5);
                         g.DrawLine(pen, cx + 5, cy - 5, cx - 5, cy + 5);
+                        break;
+                    case Kind.Home:
+                        g.DrawLine(pen, cx - 6.5f, cy - 0.5f, cx, cy - 6.5f);
+                        g.DrawLine(pen, cx, cy - 6.5f, cx + 6.5f, cy - 0.5f);
+                        g.DrawLine(pen, cx - 4.5f, cy, cx - 4.5f, cy + 6);
+                        g.DrawLine(pen, cx + 4.5f, cy, cx + 4.5f, cy + 6);
+                        g.DrawLine(pen, cx - 4.5f, cy + 6, cx + 4.5f, cy + 6);
+                        g.DrawLine(pen, cx, cy + 6, cx, cy + 2.5f);
                         break;
                 }
             }
@@ -136,9 +144,11 @@ namespace SoundCloudNeon
         public Label Track = new Label();
         public Label Sub = new Label();
         public Equalizer Bars = new Equalizer();
+        public CaptionButton Home = new CaptionButton(CaptionButton.Kind.Home);
         public CaptionButton Min = new CaptionButton(CaptionButton.Kind.Minimize);
         public CaptionButton Max = new CaptionButton(CaptionButton.Kind.Maximize);
         public CaptionButton Close = new CaptionButton(CaptionButton.Kind.Close);
+        readonly ToolTip tips = new ToolTip();
 
         public TitleBar()
         {
@@ -153,6 +163,7 @@ namespace SoundCloudNeon
             Brand.Text = "SOUNDCLOUD";
             Brand.BackColor = Color.Transparent;
             Brand.Location = new Point(38, 13);
+            Brand.Cursor = Cursors.Hand;
 
             Badge.AutoSize = true;
             Badge.Font = new Font("Segoe UI", 7.5f, FontStyle.Bold);
@@ -176,7 +187,9 @@ namespace SoundCloudNeon
             Sub.TextAlign = ContentAlignment.MiddleCenter;
             Sub.AutoEllipsis = true;
 
-            Controls.AddRange(new Control[] { Brand, Badge, Bars, Track, Sub, Min, Max, Close });
+            Controls.AddRange(new Control[] { Brand, Badge, Home, Bars, Track, Sub, Min, Max, Close });
+            tips.SetToolTip(Home, "Главная (Alt+Home)");
+            tips.SetToolTip(Brand, "Главная (Alt+Home)");
             Resize += (s, e) => LayoutChildren();
             LayoutChildren();
         }
@@ -186,13 +199,14 @@ namespace SoundCloudNeon
             if (Width < 50) return;
             Brand.Location = new Point(44, 11);
             Badge.Location = new Point(44 + Brand.PreferredWidth + 8, 13);
+            Home.Location = new Point(Badge.Right + 18, 9);
 
             int right = Width - 8;
             Close.Location = new Point(right - Close.Width, 9);
             Max.Location = new Point(Close.Left - Max.Width - 2, 9);
             Min.Location = new Point(Max.Left - Min.Width - 2, 9);
 
-            int leftEdge = Badge.Right + 30;
+            int leftEdge = Home.Right + 22;
             int rightEdge = Min.Left - 24;
             int centerW = Math.Max(120, rightEdge - leftEdge);
             int centerX = leftEdge + centerW / 2;
