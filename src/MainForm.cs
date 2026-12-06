@@ -29,6 +29,8 @@ namespace SoundCloudNeon
         readonly bool fullProbe;
         readonly bool settingsProbe;
         readonly bool barPinned;
+        readonly bool statsProbe;
+        readonly bool audioTest;
 
         const int BAR_FULL = 52;
         const int BAR_PEEK = 7;
@@ -42,7 +44,7 @@ namespace SoundCloudNeon
         string jsText = "";
         string scriptId;
 
-        public MainForm(bool auto, string url, bool noPlay, string profile, string authProbeMode, bool fullProbe = false, bool settingsProbe = false, bool barProbe = false)
+        public MainForm(bool auto, string url, bool noPlay, string profile, string authProbeMode, bool fullProbe = false, bool settingsProbe = false, bool barProbe = false, bool statsProbe = false, bool audioTest = false)
         {
             autoMode = auto;
             this.authProbeMode = authProbeMode;
@@ -51,6 +53,8 @@ namespace SoundCloudNeon
             this.fullProbe = fullProbe;
             this.settingsProbe = settingsProbe;
             this.barPinned = barProbe;
+            this.statsProbe = statsProbe;
+            this.audioTest = audioTest;
 
             assetsDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets");
             dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SoundCloudNeon");
@@ -920,6 +924,7 @@ namespace SoundCloudNeon
                 catch { }
             }
             await Task.Delay(5000);
+            if (audioTest) await RunAudioTestAsync(outDir);
             if (fullProbe)
             {
                 try
@@ -940,6 +945,29 @@ namespace SoundCloudNeon
                 catch { }
                 await Task.Delay(1200);
             }
+            if (statsProbe)
+            {
+                // let a little real listening accumulate so the panel has data
+                await Task.Delay(15000);
+                try
+                {
+                    await web.CoreWebView2.ExecuteScriptAsync(
+                        "(function(){var b=document.getElementById('scn-stats-link');if(!b)return 'none';b.click();return 'stats';})()");
+                }
+                catch { }
+                await Task.Delay(1500);
+                // render every period once so a broken range shows up as an error
+                foreach (var per in new[] { "month", "year", "all", "week" })
+                {
+                    try
+                    {
+                        await web.CoreWebView2.ExecuteScriptAsync(
+                            "(function(){var b=document.querySelector('[data-stats-period=\"" + per + "\"]');if(b)b.click();return '" + per + "';})()");
+                    }
+                    catch { }
+                    await Task.Delay(400);
+                }
+            }
             if (!barPinned)
             {
                 // park the pointer over the page so the auto-hidden title strip is really hidden
@@ -950,6 +978,33 @@ namespace SoundCloudNeon
             await Task.Delay(700);
             await DumpDiagnosticsAsync(outDir);
             Close();
+        }
+
+        async Task RunAudioTestAsync(string outDir)
+        {
+            var log = new StringBuilder();
+            try
+            {
+                var armed = await web.CoreWebView2.ExecuteScriptAsync(
+                    "(function(){try{var c=window.__SCN_AUDIO_CFG__;if(!c)return 'no-cfg';c.fadeOut=6;c.fadeIn=4;window.__SCN_APPLY_AUDIO__();" +
+                    "var l=document.querySelector('.playbackSoundBadge__titleLink');" +
+                    "window.__SCN_SIM_REMAIN__(6);window.__SCN_TICK__();" +
+                    "return JSON.stringify({before:l?l.getAttribute('href'):'',out:c.fadeOut,inn:c.fadeIn});}catch(e){return 'ERR '+e;}})()");
+                log.AppendLine("armed: " + armed);
+                await Task.Delay(2500);
+                var mid = await web.CoreWebView2.ExecuteScriptAsync(
+                    "(function(){var a=window.__SCN_AUDIO__;return JSON.stringify({gain:(a&&a.chain)?+a.chain.master.gain.value.toFixed(3):null,fadeOut:a?!!a.fadeOut:null,playing:window.__SCN_IS_PLAYING__()});})()");
+                log.AppendLine("after fade: " + mid);
+
+                await web.CoreWebView2.ExecuteScriptAsync(
+                    "(function(){try{window.__SCN_SIM_REMAIN__(0.3);window.__SCN_TICK__();window.__SCN_SIM_REMAIN__(-1);}catch(e){}return 1;})()");
+                await Task.Delay(3500);
+                var after = await web.CoreWebView2.ExecuteScriptAsync(
+                    "(function(){var a=window.__SCN_AUDIO__,l=document.querySelector('.playbackSoundBadge__titleLink');return JSON.stringify({gain:(a&&a.chain)?+a.chain.master.gain.value.toFixed(3):null,link:l?l.getAttribute('href'):'',advancing:a?!!a.advancing:null});})()");
+                log.AppendLine("after next: " + after);
+            }
+            catch (Exception ex) { log.AppendLine("ERR " + ex.Message); }
+            File.WriteAllText(Path.Combine(outDir, "audiotest.txt"), log.ToString(), Encoding.UTF8);
         }
 
         async Task DumpDiagnosticsAsync(string outDir = null)
@@ -992,6 +1047,12 @@ namespace SoundCloudNeon
                     "r.playerFull=document.documentElement.classList.contains('scn-player-full');" +
                     "r.scnBtns=document.querySelectorAll('.scn-pbtn').length;" +
                     "r.settings=!!document.getElementById('scn-settings');" +
+                    "r.playing=window.__SCN_IS_PLAYING__?window.__SCN_IS_PLAYING__():null;" +
+                    "r.fadeCfg=window.__SCN_AUDIO_CFG__?{out:window.__SCN_AUDIO_CFG__.fadeOut,inn:window.__SCN_AUDIO_CFG__.fadeIn}:null;" +
+                    "r.statsBtn=!!document.getElementById('scn-stats-link');" +
+                    "r.statsOpen=!!document.getElementById('scn-stats');" +
+                    "r.eqCanvas=(function(){var c=document.getElementById('scn-eq-graph');return c?c.width+'x'+c.height:null;})();" +
+                    "r.stats=(function(){try{var s=window.__SCN_STATS__||{};return {days:Object.keys(s.days||{}).length,tracks:Object.keys(s.meta||{}).length,first:s.first||0};}catch(e){return null;}})();" +
                     "r.href=location.href;r.scroll=Math.round(window.scrollY||0);" +
                     "r.session=(function(){try{return localStorage.getItem('scn-session-v1')||'';}catch(e){return '';}})();" +
                     "r.tech=(function(){var a=document.querySelectorAll('audio'),o={n:a.length,hls:typeof window.Hls,sc:typeof window.sc,ms:typeof window.MediaSource,srcs:[]};for(var i=0;i<a.length;i++)o.srcs.push((a[i].currentSrc||a[i].src||'').slice(0,80));try{var h=window.__sc_hydration||[];for(var j=0;j<h.length;j++)if(h[j].hydratable==='apiClient')o.cid=(h[j].data&&h[j].data.id)||'';}catch(e){}return o;})();" +

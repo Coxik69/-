@@ -1315,8 +1315,8 @@ html.scn-player-full .scn-pbtn svg { width: 19px !important; height: 19px !impor
 }
 .scn-settings.m-open { display: flex; }
 .scn-settings__card {
-  width: min(440px, 100%);
-  max-height: min(640px, 90vh);
+  width: min(460px, 100%);
+  max-height: min(800px, 94vh);
   overflow: auto;
   padding: 22px 22px 18px;
   border-radius: 24px;
@@ -1674,4 +1674,263 @@ html.scn-player-full .scn-viz {
 @keyframes scn-viz-in { to { opacity: .42; } }
 @media (prefers-reduced-motion: reduce) {
   html.scn-player-full .scn-viz { animation: none; opacity: .34; }
+}
+
+/* ============================================================
+   SETTINGS — VISUAL CURVES
+   ============================================================ */
+.scn-sect {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: 12px; margin: 4px 0 8px;
+}
+.scn-sect span {
+  font-size: 11px; font-weight: 700; letter-spacing: .09em;
+  text-transform: uppercase; color: #cfc6ee;
+}
+.scn-sect em { font-size: 11px; font-style: normal; color: #7f7798; text-align: right; }
+.scn-graph {
+  display: block; width: 100% !important;
+  border-radius: 14px;
+  border: 1px solid rgba(170, 130, 255, .14);
+  background:
+    radial-gradient(120% 160% at 0% 100%, rgba(255, 45, 149, .14), transparent 58%),
+    rgba(255, 255, 255, .025);
+}
+.scn-eq-graph { height: 92px; margin: 2px 0 12px; }
+.scn-fadebox { position: relative; margin: 2px 0 12px; }
+.scn-fade-graph { height: 82px; }
+.scn-fade-sweep {
+  position: absolute; top: 6px; bottom: 6px; left: 0;
+  width: 1px; pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .0), rgba(255, 255, 255, .55), rgba(255, 255, 255, .0));
+  box-shadow: 0 0 10px rgba(255, 61, 159, .8);
+  animation: scn-fade-sweep 4.6s linear infinite;
+  opacity: .7;
+}
+@keyframes scn-fade-sweep {
+  0% { left: 4%; opacity: 0; }
+  8% { opacity: .8; }
+  92% { opacity: .8; }
+  100% { left: 96%; opacity: 0; }
+}
+.scn-fade-tag {
+  position: absolute; top: 6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(8, 5, 18, .72);
+  font-size: 9px; font-weight: 700; letter-spacing: .08em;
+  text-transform: uppercase; pointer-events: none;
+  opacity: .78;
+}
+.scn-fade-tag--a { left: 8px; color: #ff8ccd; }
+.scn-fade-tag--b { right: 8px; color: #b79bff; }
+.scn-hint--dim { margin-top: 4px; color: #6f6885; }
+@media (prefers-reduced-motion: reduce) {
+  .scn-fade-sweep { animation: none; opacity: 0; }
+}
+
+/* ============================================================
+   LISTENING STATISTICS
+   ============================================================ */
+.scn-stats {
+  position: fixed; inset: 0;
+  z-index: 2147483001;
+  display: none;
+  align-items: center; justify-content: center;
+  padding: 22px;
+  background: rgba(3, 2, 7, .78);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  pointer-events: auto;
+}
+.scn-stats.m-open { display: flex; }
+.scn-stats__card {
+  display: flex; flex-direction: column;
+  width: min(1000px, 96vw);
+  max-height: min(820px, 92vh);
+  padding: 20px 20px 16px;
+  border-radius: 26px;
+  border: 1px solid rgba(170, 130, 255, .22);
+  background:
+    radial-gradient(110% 90% at 100% 0%, rgba(139, 61, 255, .18), transparent 52%),
+    radial-gradient(110% 90% at 0% 100%, rgba(255, 45, 149, .12), transparent 55%),
+    linear-gradient(180deg, rgba(24, 16, 40, .99), rgba(8, 5, 16, .995));
+  box-shadow:
+    0 50px 140px -50px rgba(255, 45, 149, .7),
+    inset 0 1px 0 rgba(255, 255, 255, .06);
+  color: #f3eeff;
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+}
+.scn-stats__head { margin-bottom: 12px; }
+.scn-stats__tabs { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 14px; }
+.scn-stats__tabs button {
+  padding: 7px 14px;
+  border: 1px solid rgba(170, 130, 255, .18);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .04);
+  color: #c9c2e0; font-size: 12px; font-weight: 600;
+  cursor: pointer;
+  transition: background .16s ease, border-color .16s ease, color .16s ease;
+}
+.scn-stats__tabs button:hover { border-color: rgba(255, 45, 149, .45); color: #fff; }
+.scn-stats__tabs button.m-on {
+  background: linear-gradient(135deg, rgba(255, 61, 159, .92), rgba(139, 61, 255, .92));
+  border-color: transparent; color: #fff;
+  box-shadow: 0 10px 24px -12px rgba(255, 45, 149, .9);
+}
+.scn-stats__body { overflow: auto; min-height: 0; padding-right: 4px; margin-right: -4px; }
+.scn-stats__body::-webkit-scrollbar { width: 8px; }
+.scn-stats__body::-webkit-scrollbar-thumb { background: rgba(170, 130, 255, .28); border-radius: 8px; }
+.scn-stats__foot { margin-top: 14px; }
+
+.scn-cards {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px; margin-bottom: 14px;
+}
+.scn-card {
+  position: relative; overflow: hidden;
+  padding: 12px 14px 13px;
+  border-radius: 16px;
+  border: 1px solid rgba(170, 130, 255, .16);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .055), rgba(255, 255, 255, .02));
+}
+.scn-card span {
+  display: block; font-size: 10px; font-weight: 700;
+  letter-spacing: .08em; text-transform: uppercase; color: #8d85a6;
+}
+.scn-card b {
+  display: block; margin-top: 6px;
+  font-size: 20px; line-height: 1.1; font-weight: 700;
+  color: #fff; font-variant-numeric: tabular-nums;
+}
+.scn-card-glow {
+  position: absolute; right: -18px; top: -22px;
+  width: 70px; height: 70px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 61, 159, .55), transparent 70%);
+  filter: blur(4px);
+}
+.scn-cols { display: grid; grid-template-columns: 1fr 1.25fr; gap: 12px; margin-bottom: 12px; }
+.scn-panel {
+  padding: 13px 14px;
+  border-radius: 18px;
+  border: 1px solid rgba(170, 130, 255, .14);
+  background: rgba(255, 255, 255, .025);
+}
+.scn-panel h4 {
+  margin: 0 0 10px;
+  font-size: 11px; font-weight: 700; letter-spacing: .09em;
+  text-transform: uppercase; color: #a99fc7;
+}
+.scn-panel--heat { margin-bottom: 4px; }
+.scn-rows { list-style: none; margin: 0; padding: 0; }
+.scn-rows li {
+  display: flex; align-items: center; gap: 9px;
+  padding: 6px 0;
+}
+.scn-rows li + li { border-top: 1px solid rgba(170, 130, 255, .08); }
+.scn-rank {
+  width: 16px; flex: 0 0 auto; text-align: center;
+  font-size: 11px; font-weight: 700; color: #7d7499;
+  font-variant-numeric: tabular-nums;
+}
+.scn-row-main { min-width: 0; flex: 1 1 auto; }
+.scn-row-main b {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12.5px; font-weight: 600; color: #f0ebff;
+}
+.scn-row-main em {
+  display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 10.5px; font-style: normal; color: #8b83a4;
+}
+.scn-row-bar {
+  flex: 0 0 28%; height: 5px; border-radius: 999px;
+  background: rgba(255, 255, 255, .06); overflow: hidden;
+}
+.scn-row-bar i {
+  display: block; height: 100%; border-radius: inherit;
+  background: linear-gradient(90deg, #ff3d9f, #8b3dff);
+  box-shadow: 0 0 10px rgba(255, 45, 149, .5);
+}
+.scn-row-time {
+  flex: 0 0 auto; min-width: 62px; text-align: right;
+  font-size: 10.5px; color: #b6aed0; font-variant-numeric: tabular-nums;
+}
+.scn-art {
+  width: 30px; height: 30px; flex: 0 0 auto;
+  border-radius: 9px;
+  background-color: rgba(255, 255, 255, .05);
+  background-size: cover; background-position: center;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06);
+}
+
+.scn-heat { overflow-x: auto; padding-bottom: 4px; }
+.scn-heat-months {
+  display: grid; gap: 3px; margin-bottom: 4px; min-width: max-content;
+}
+.scn-heat-months span {
+  grid-row: 1; font-size: 9px; color: #776f90;
+  white-space: nowrap; transform: translateY(1px);
+}
+.scn-heat-grid {
+  display: grid; grid-auto-flow: column;
+  grid-template-rows: repeat(7, 11px);
+  gap: 3px; min-width: max-content;
+}
+.scn-cell {
+  display: block; width: 11px; height: 11px; border-radius: 3px;
+  background: rgba(255, 255, 255, .05);
+}
+.scn-cell--void { background: transparent; }
+.scn-cell--big { width: 100%; height: 34px; border-radius: 8px; }
+.scn-cell.l0 { background: rgba(255, 255, 255, .05); }
+.scn-cell.l1 { background: rgba(255, 61, 159, .22); }
+.scn-cell.l2 { background: rgba(255, 61, 159, .42); }
+.scn-cell.l3 { background: rgba(214, 60, 200, .62); }
+.scn-cell.l4 { background: rgba(160, 74, 255, .8); }
+.scn-cell.l5 {
+  background: linear-gradient(135deg, #ff3d9f, #8b3dff);
+  box-shadow: 0 0 8px rgba(255, 45, 149, .55);
+}
+.scn-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.scn-wday { text-align: center; }
+.scn-wday b {
+  display: block; margin-top: 5px;
+  font-size: 10px; font-weight: 700; letter-spacing: .06em;
+  text-transform: uppercase; color: #9c93b8;
+}
+.scn-wday em { display: block; font-size: 10px; font-style: normal; color: #6f6885; }
+.scn-legend {
+  display: flex; align-items: center; gap: 4px;
+  margin-top: 10px; font-size: 9.5px; color: #776f90;
+}
+.scn-legend span { margin: 0 4px; }
+.scn-empty {
+  padding: 30px 20px; text-align: center;
+  font-size: 13px; line-height: 1.6; color: #9b93b5;
+  border-radius: 18px; border: 1px dashed rgba(170, 130, 255, .2);
+  background: rgba(255, 255, 255, .02);
+  margin-bottom: 12px;
+}
+button.scn-stats-link {
+  margin-left: 8px;
+  display: inline-flex !important; align-items: center !important; gap: 7px !important;
+  padding: 8px 14px !important;
+  border-radius: 999px !important;
+  border: 1px solid rgba(170, 130, 255, .16) !important;
+  background: rgba(255, 255, 255, .04) !important;
+  color: #e9e3ff !important;
+  font: inherit; font-size: 13px !important; font-weight: 600 !important;
+  line-height: 1 !important; cursor: pointer;
+  transition: background .18s ease, border-color .18s ease, box-shadow .2s ease, color .18s ease;
+}
+button.scn-stats-link:hover {
+  background: rgba(255, 45, 149, .16) !important;
+  border-color: rgba(255, 45, 149, .5) !important;
+  color: #fff !important;
+  box-shadow: 0 10px 26px -16px rgba(255, 45, 149, .9);
+}
+button.scn-stats-link svg { width: 15px !important; height: 15px !important; flex: 0 0 auto; }
+@media (max-width: 720px) {
+  .scn-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .scn-cols { grid-template-columns: 1fr; }
 }

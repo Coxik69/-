@@ -26,9 +26,22 @@
       settingsSub: 'Эквалайзер и плавная смена трека',
       low: 'Низкие', mid: 'Средние', high: 'Высокие',
       flat: 'Плоско', bass: 'Басы', vocal: 'Вокал', edm: 'Электро',
+      eqTitle: 'Эквалайзер', eqSub: 'живая амплитудно-частотная кривая',
+      fadeTitle: 'Переход между треками', fadeSub: 'отдельно затухание и нарастание',
+      fadeOutLabel: 'Затухание', fadeInLabel: 'Нарастание',
       crossfade: 'Плавный переход', off: 'выкл', secSuffix: ' с', db: 'дБ',
-      hint: 'В конце трека звук плавно затухает, а следующий трек появляется с нарастанием. 0 — выключено.',
-      reset: 'Сбросить', done: 'Готово', close: 'Закрыть', langLabel: 'Язык'
+      hint: 'Текущий трек плавно уходит в тишину, следующий появляется с нарастанием. 0 — выключено.',
+      hint2: 'Оба потока одновременно SoundCloud отдаёт только по HLS, поэтому стык идёт без наложения — зато без щелчка и провала громкости.',
+      reset: 'Сбросить', done: 'Готово', close: 'Закрыть', langLabel: 'Язык',
+      stats: 'Статистика', statsTitle: 'Статистика прослушивания',
+      statsSub: 'Время, артисты, треки и активность по дням',
+      statTime: 'Время в музыке', statTracks: 'Треков', statArtists: 'Артистов', statPlays: 'Прослушиваний',
+      topArtists: 'Топ артистов', topTracks: 'Топ треков', activity: 'Когда ты слушаешь',
+      periodWeek: 'Неделя', periodMonth: 'Месяц', periodYear: 'Год', periodAll: 'Всё время',
+      empty: 'Пока нет данных. Включи любой трек — статистика начнёт собираться сама.',
+      clear: 'Очистить статистику', clearSure: 'Точно очистить?',
+      less: 'меньше', more: 'больше', noData: 'нет прослушиваний',
+      hourShort: 'ч', minShort: 'мин', dayShort: 'д', secShort: 'с'
     },
     en: {
       home: 'Home', homeTitle: 'Go home',
@@ -38,9 +51,22 @@
       settingsSub: 'Equalizer and smooth track change',
       low: 'Bass', mid: 'Mid', high: 'Treble',
       flat: 'Flat', bass: 'Bass', vocal: 'Vocal', edm: 'EDM',
+      eqTitle: 'Equalizer', eqSub: 'live frequency response',
+      fadeTitle: 'Track transition', fadeSub: 'fade-out and fade-in separately',
+      fadeOutLabel: 'Fade out', fadeInLabel: 'Fade in',
       crossfade: 'Smooth transition', off: 'off', secSuffix: ' s', db: 'dB',
-      hint: 'At the end of a track the sound fades out and the next one fades in. 0 — off.',
-      reset: 'Reset', done: 'Done', close: 'Close', langLabel: 'Language'
+      hint: 'The current track fades to silence and the next one rises in. 0 — off.',
+      hint2: 'SoundCloud serves both tracks over HLS only, so the join has no overlap — but no click or volume dip either.',
+      reset: 'Reset', done: 'Done', close: 'Close', langLabel: 'Language',
+      stats: 'Statistics', statsTitle: 'Listening statistics',
+      statsSub: 'Time, artists, tracks and daily activity',
+      statTime: 'Time in music', statTracks: 'Tracks', statArtists: 'Artists', statPlays: 'Plays',
+      topArtists: 'Top artists', topTracks: 'Top tracks', activity: 'When you listen',
+      periodWeek: 'Week', periodMonth: 'Month', periodYear: 'Year', periodAll: 'All time',
+      empty: 'No data yet. Play any track — statistics start collecting automatically.',
+      clear: 'Clear statistics', clearSure: 'Clear for sure?',
+      less: 'less', more: 'more', noData: 'no listening',
+      hourShort: 'h', minShort: 'min', dayShort: 'd', secShort: 's'
     }
   };
   function t(key) { return (STR[lang] && STR[lang][key]) || STR.ru[key] || key; }
@@ -55,7 +81,10 @@
       var b = document.getElementById(labels[i][0]);
       if (b) { b.title = t(labels[i][1]); b.setAttribute('aria-label', t(labels[i][1])); }
     }
+    var st = document.getElementById('scn-stats-link');
+    if (st) { st.title = t('statsTitle'); st.setAttribute('aria-label', t('statsTitle')); var sp2 = st.querySelector('span'); if (sp2) sp2.textContent = t('stats'); }
     if (document.getElementById('scn-settings')) rebuildSettings();
+    if (document.getElementById('scn-stats')) rebuildStats();
   }
 
   /* ============================================================
@@ -67,7 +96,7 @@
      ============================================================ */
   var AUDIO_KEY = 'scn-audio-v1';
   var audioCfg = loadAudioCfg();
-  var audio = { ctx: null, chain: null, fadeOut: false, fadeAt: 0, advancing: false, lastKey: '' };
+  var audio = { ctx: null, chain: null, fadeOut: false, fadeAt: 0, advancing: false, lastKey: '', simRemain: -1 };
 
   function clampDb(v) {
     v = Number(v);
@@ -75,8 +104,14 @@
     return Math.max(-12, Math.min(12, Math.round(v)));
   }
 
+  function clampSec(v) {
+    v = Number(v);
+    if (!isFinite(v)) return 0;
+    return Math.max(0, Math.min(12, Math.round(v)));
+  }
+
   function loadAudioCfg() {
-    var d = { bass: 0, mid: 0, treble: 0, crossfade: 0 };
+    var d = { bass: 0, mid: 0, treble: 0, fadeOut: 4, fadeIn: 3 };
     try {
       var raw = localStorage.getItem(AUDIO_KEY);
       if (raw) {
@@ -84,7 +119,9 @@
         d.bass = clampDb(o.bass);
         d.mid = clampDb(o.mid);
         d.treble = clampDb(o.treble);
-        d.crossfade = Math.max(0, Math.min(12, Math.round(Number(o.crossfade) || 0)));
+        var legacy = o.crossfade != null ? clampSec(o.crossfade) : null;
+        d.fadeOut = o.fadeOut != null ? clampSec(o.fadeOut) : (legacy != null ? legacy : 4);
+        d.fadeIn = o.fadeIn != null ? clampSec(o.fadeIn) : (legacy != null ? legacy : 3);
       }
     } catch (e) { }
     return d;
@@ -219,12 +256,13 @@
   }
 
   function progress() {
+    if (audio.simRemain >= 0) return { now: 0, max: audio.simRemain, remain: audio.simRemain };
     var w = document.querySelector('.playbackTimeline__progressWrapper');
     if (!w) return null;
     var now = parseFloat(w.getAttribute('aria-valuenow'));
     var max = parseFloat(w.getAttribute('aria-valuemax'));
     if (!isFinite(now) || !isFinite(max) || max <= 0) return null;
-    return { now: now, max: max };
+    return { now: now, max: max, remain: max - now };
   }
 
   function trackKey() {
@@ -245,67 +283,70 @@
   function tickAudio(playing) {
     var key = trackKey();
     if (key && audio.lastKey && key !== audio.lastKey) {
-      var wasFading = audio.fadeOut;
+      // a new track is playing: fade it in (this also covers a natural track end)
       audio.lastKey = key;
       audio.fadeOut = false;
       audio.advancing = false;
-      if (wasFading && audioCfg.crossfade > 0) {
+      audio.fadeAt = 0;
+      if (audioCfg.fadeIn > 0) {
         setMaster(0.0001, 0);
-        fadeMaster(1, Math.min(audioCfg.crossfade, 4));
+        fadeMaster(1, audioCfg.fadeIn);
       } else {
-        setMaster(1, 0.15);
+        setMaster(1, 0.12);
       }
       return;
     }
     if (key) audio.lastKey = key;
     if (!audio.chain) return;
 
-    if (audioCfg.crossfade <= 0) {
-      if (audio.fadeOut) { audio.fadeOut = false; setMaster(1, 0.2); }
+    var outSec = audioCfg.fadeOut > 0 ? audioCfg.fadeOut : 0;
+    if (outSec <= 0) {
+      if (audio.fadeOut) { audio.fadeOut = false; audio.advancing = false; setMaster(1, 0.2); }
       return;
     }
     if (!playing) {
-      if (audio.fadeOut) { audio.fadeOut = false; audio.advancing = false; setMaster(1, 0.2); }
+      // paused or stopped mid-fade: give the next resume full volume again
+      if (audio.fadeOut) { audio.fadeOut = false; audio.advancing = false; setMaster(1, 0.05); }
       return;
     }
 
     var p = progress();
     if (!p) return;
-    var remain = p.max - p.now;
+    var remain = p.remain;
 
     if (audio.advancing && p.now < 1.5) {
       // repeat-one restarts the same track, so the key does not change
       audio.fadeOut = false;
       audio.advancing = false;
       setMaster(0.0001, 0);
-      fadeMaster(1, Math.min(audioCfg.crossfade, 4));
+      fadeMaster(1, Math.max(0.6, audioCfg.fadeIn));
       return;
     }
-
-    if (audio.fadeOut && Date.now() - audio.fadeAt > (audioCfg.crossfade + 3) * 1000) {
-      audio.fadeOut = false;
+    if (audio.advancing && Date.now() - audio.fadeAt > 5000) {
       audio.advancing = false;
-      setMaster(1, 0.4);
+      audio.fadeOut = false;
+      setMaster(1, 0.3);
       return;
     }
-    if (audio.fadeOut && remain > audioCfg.crossfade + 1.5) {
+    if (audio.fadeOut && remain > outSec + 1.5) {
+      // the listener seeked back — cancel the fade and restore volume
       audio.fadeOut = false;
       audio.advancing = false;
       setMaster(1, 0.25);
       return;
     }
-    if (remain <= 0.25) return;
+    if (remain <= 0.2) return;
 
-    if (!audio.fadeOut && remain <= audioCfg.crossfade && canNext()) {
+    if (!audio.fadeOut && remain <= outSec && canNext()) {
       audio.fadeOut = true;
       audio.fadeAt = Date.now();
       audio.advancing = false;
-      setMaster(1, 0);
-      fadeMaster(0.0001, Math.min(audioCfg.crossfade, Math.max(0.6, remain)));
+      fadeMaster(0.0001, Math.max(0.3, Math.min(outSec, remain - 0.12)));
     }
-    var swapAt = Math.max(0.25, Math.min(0.9, audioCfg.crossfade * 0.18));
-    if (audio.fadeOut && !audio.advancing && remain <= swapAt && canNext()) {
+    // switch tracks once the fade has reached silence, just before the end
+    if (audio.fadeOut && !audio.advancing && remain <= 0.35) {
       audio.advancing = true;
+      audio.fadeAt = Date.now();
       try { document.querySelector('.playControls__next').click(); } catch (e) { }
     }
   }
@@ -314,6 +355,7 @@
   window.__SCN_AUDIO__ = audio;
   window.__SCN_AUDIO_CFG__ = audioCfg;
   window.__SCN_APPLY_AUDIO__ = function () { saveAudioCfg(); applyEq(); };
+  window.__SCN_SIM_REMAIN__ = function (v) { audio.simRemain = (typeof v === 'number' && v >= 0) ? v : -1; };
 
   function R() { return document.documentElement; }
 
@@ -531,16 +573,165 @@
   function syncSettings() {
     var wrap = document.getElementById('scn-settings');
     if (!wrap) return;
-    ['bass', 'mid', 'treble', 'crossfade'].forEach(function (band) {
-      var inp = wrap.querySelector('input[data-band="' + band + '"]');
-      var lab = wrap.querySelector('[data-val="' + band + '"]');
-      if (inp) inp.value = String(audioCfg[band]);
-      if (lab) {
-        lab.textContent = band === 'crossfade'
-          ? (audioCfg.crossfade > 0 ? audioCfg.crossfade + t('secSuffix') : t('off'))
-          : (audioCfg[band] > 0 ? '+' : '') + audioCfg[band] + ' ' + t('db');
+    ['bass', 'mid', 'treble', 'fadeOut', 'fadeIn'].forEach(function (field) {
+      var inp = wrap.querySelector('input[data-band="' + field + '"]');
+      var lab = wrap.querySelector('[data-val="' + field + '"]');
+      if (inp) inp.value = String(audioCfg[field]);
+      if (!lab) return;
+      if (field === 'fadeOut' || field === 'fadeIn') {
+        lab.textContent = audioCfg[field] > 0 ? audioCfg[field] + t('secSuffix') : t('off');
+      } else {
+        lab.textContent = (audioCfg[field] > 0 ? '+' : '') + audioCfg[field] + ' ' + t('db');
       }
     });
+    drawEqGraph();
+    drawFadeGraph();
+  }
+
+  /* ---------- graphs inside the settings panel ---------- */
+  function canvasSetup(c) {
+    if (!c) return null;
+    var w = c.clientWidth || c.parentNode.clientWidth || 380;
+    var h = c.clientHeight || 70;
+    if (w < 20 || h < 12) return null;
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+      c.width = Math.round(w * dpr);
+      c.height = Math.round(h * dpr);
+    }
+    var g = c.getContext('2d');
+    if (!g) return null;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    return { g: g, w: w, h: h };
+  }
+
+  function drawEqGraph() {
+    var c = document.getElementById('scn-eq-graph');
+    if (!c) return;
+    var s = canvasSetup(c);
+    if (!s) return;
+    var g = s.g, w = s.w, h = s.h, i;
+    g.strokeStyle = 'rgba(170, 130, 255, .12)';
+    g.lineWidth = 1;
+    for (i = 1; i < 4; i++) {
+      g.beginPath(); g.moveTo(0, Math.round(h * i / 4) + .5); g.lineTo(w, Math.round(h * i / 4) + .5); g.stroke();
+    }
+    for (i = 1; i < 6; i++) {
+      g.beginPath(); g.moveTo(Math.round(w * i / 6) + .5, 0); g.lineTo(Math.round(w * i / 6) + .5, h); g.stroke();
+    }
+    g.strokeStyle = 'rgba(255, 255, 255, .14)';
+    g.beginPath(); g.moveTo(0, Math.round(h / 2) + .5); g.lineTo(w, Math.round(h / 2) + .5); g.stroke();
+
+    var n = 150;
+    var freqs = new Float32Array(n);
+    for (i = 0; i < n; i++) freqs[i] = 30 * Math.pow(16000 / 30, i / (n - 1));
+    var ml = new Float32Array(n), mm = new Float32Array(n), mh = new Float32Array(n);
+    var pl = new Float32Array(n), pm = new Float32Array(n), ph = new Float32Array(n);
+    var live = false;
+    if (audio.chain) {
+      try {
+        audio.chain.low.getFrequencyResponse(freqs, ml, pl);
+        audio.chain.mid.getFrequencyResponse(freqs, mm, pm);
+        audio.chain.high.getFrequencyResponse(freqs, mh, ph);
+        live = true;
+      } catch (e) { live = false; }
+    }
+    var pts = [];
+    for (i = 0; i < n; i++) {
+      var db = 0;
+      if (live) {
+        var mag = Math.max(1e-5, ml[i] * mm[i] * mh[i]);
+        db = 20 * Math.log10(mag);
+      }
+      db = Math.max(-15, Math.min(15, db));
+      pts.push([i / (n - 1) * w, h / 2 - db / 15 * (h / 2 - 5)]);
+    }
+    var grad = g.createLinearGradient(0, 0, w, 0);
+    grad.addColorStop(0, 'rgba(255, 61, 159, .95)');
+    grad.addColorStop(.6, 'rgba(196, 79, 255, .95)');
+    grad.addColorStop(1, 'rgba(104, 160, 255, .95)');
+    var fill = g.createLinearGradient(0, 0, 0, h);
+    fill.addColorStop(0, 'rgba(255, 61, 159, .22)');
+    fill.addColorStop(1, 'rgba(255, 61, 159, 0)');
+    g.beginPath();
+    g.moveTo(pts[0][0], h);
+    for (i = 0; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+    g.lineTo(w, h);
+    g.closePath();
+    g.fillStyle = fill;
+    g.fill();
+    g.beginPath();
+    for (i = 0; i < pts.length; i++) { if (i) g.lineTo(pts[i][0], pts[i][1]); else g.moveTo(pts[i][0], pts[i][1]); }
+    g.strokeStyle = grad;
+    g.lineWidth = 2;
+    g.shadowColor = 'rgba(255, 61, 159, .55)';
+    g.shadowBlur = 8;
+    g.stroke();
+    g.shadowBlur = 0;
+  }
+
+  function drawFadeGraph() {
+    var c = document.getElementById('scn-fade-graph');
+    if (!c) return;
+    var s = canvasSetup(c);
+    if (!s) return;
+    var g = s.g, w = s.w, h = s.h, i;
+    var out = audioCfg.fadeOut, inn = audioCfg.fadeIn;
+    var pad = 6;
+    var total = Math.max(1, out + 0.9 + inn);
+    var xOut = out / total * w;
+    var xGap = 0.9 / total * w;
+    var xIn = inn / total * w;
+
+    g.strokeStyle = 'rgba(170, 130, 255, .12)';
+    g.lineWidth = 1;
+    for (i = 0; i < 4; i++) {
+      g.beginPath(); g.moveTo(0, Math.round(pad + (h - pad * 2) * i / 3) + .5); g.lineTo(w, Math.round(pad + (h - pad * 2) * i / 3) + .5); g.stroke();
+    }
+
+    function curve(xFrom, xTo, up, color, alpha) {
+      var n = 46, pts = [];
+      for (var k = 0; k < n; k++) {
+        var x = k / (n - 1);
+        var e = (1 - Math.cos(Math.PI * x)) / 2; // equal-power shape
+        var gain = up ? e : 1 - e;
+        pts.push([xFrom + (xTo - xFrom) * x, pad + (h - pad * 2) * (1 - gain)]);
+      }
+      var fill = g.createLinearGradient(0, pad, 0, h);
+      fill.addColorStop(0, color.replace(', 1)', ', ' + (alpha * 0.45) + ')'));
+      fill.addColorStop(1, color.replace(', 1)', ', 0)'));
+      g.beginPath();
+      g.moveTo(pts[0][0], h);
+      for (var p = 0; p < pts.length; p++) g.lineTo(pts[p][0], pts[p][1]);
+      g.lineTo(pts[pts.length - 1][0], h);
+      g.closePath();
+      g.fillStyle = fill;
+      g.fill();
+      g.beginPath();
+      for (var q = 0; q < pts.length; q++) { if (q) g.lineTo(pts[q][0], pts[q][1]); else g.moveTo(pts[q][0], pts[q][1]); }
+      g.strokeStyle = color;
+      g.lineWidth = 2;
+      g.shadowColor = color;
+      g.shadowBlur = 8;
+      g.stroke();
+      g.shadowBlur = 0;
+    }
+
+    if (out > 0) curve(0, xOut, false, 'rgba(255, 61, 159, 1)', .55);
+    else curve(0, 0.001, false, 'rgba(255, 61, 159, 1)', .55);
+    if (inn > 0) curve(xOut + xGap, xOut + xGap + xIn, true, 'rgba(150, 110, 255, 1)', .55);
+    else curve(w - 0.001, w, true, 'rgba(150, 110, 255, 1)', .55);
+
+    // silent gap between the two tracks
+    g.strokeStyle = 'rgba(170, 130, 255, .35)';
+    g.lineWidth = 1;
+    g.setLineDash([3, 4]);
+    g.beginPath();
+    g.moveTo(xOut, pad + (h - pad * 2));
+    g.lineTo(xOut + xGap, pad + (h - pad * 2));
+    g.stroke();
+    g.setLineDash([]);
   }
 
   function settingsMarkup() {
@@ -548,6 +739,8 @@
         '<div class="scn-settings__head"><div><b>' + t('settingsTitle') + '</b><span>' + t('settingsSub') + '</span></div>' +
         '<button type="button" class="scn-settings__x" data-scn-close aria-label="' + t('close') + '">×</button></div>' +
         '<div class="scn-settings__body">' +
+          '<div class="scn-sect"><span>' + t('eqTitle') + '</span><em>' + t('eqSub') + '</em></div>' +
+          '<canvas id="scn-eq-graph" class="scn-graph scn-eq-graph" aria-hidden="true"></canvas>' +
           '<div class="scn-band"><label>' + t('low') + '</label><input type="range" min="-12" max="12" step="1" data-band="bass"><b data-val="bass">0 ' + t('db') + '</b></div>' +
           '<div class="scn-band"><label>' + t('mid') + '</label><input type="range" min="-12" max="12" step="1" data-band="mid"><b data-val="mid">0 ' + t('db') + '</b></div>' +
           '<div class="scn-band"><label>' + t('high') + '</label><input type="range" min="-12" max="12" step="1" data-band="treble"><b data-val="treble">0 ' + t('db') + '</b></div>' +
@@ -558,8 +751,17 @@
             '<button type="button" data-preset="edm">' + t('edm') + '</button>' +
           '</div>' +
           '<div class="scn-sep"></div>' +
-          '<div class="scn-band scn-band--fade"><label>' + t('crossfade') + '</label><input type="range" min="0" max="12" step="1" data-band="crossfade"><b data-val="crossfade">' + t('off') + '</b></div>' +
+          '<div class="scn-sect"><span>' + t('fadeTitle') + '</span><em>' + t('fadeSub') + '</em></div>' +
+          '<div class="scn-fadebox">' +
+            '<canvas id="scn-fade-graph" class="scn-graph scn-fade-graph" aria-hidden="true"></canvas>' +
+            '<i class="scn-fade-sweep" aria-hidden="true"></i>' +
+            '<span class="scn-fade-tag scn-fade-tag--a">' + t('fadeOutLabel') + '</span>' +
+            '<span class="scn-fade-tag scn-fade-tag--b">' + t('fadeInLabel') + '</span>' +
+          '</div>' +
+          '<div class="scn-band scn-band--fade"><label>' + t('fadeOutLabel') + '</label><input type="range" min="0" max="12" step="1" data-band="fadeOut"><b data-val="fadeOut">' + t('off') + '</b></div>' +
+          '<div class="scn-band scn-band--fade"><label>' + t('fadeInLabel') + '</label><input type="range" min="0" max="12" step="1" data-band="fadeIn"><b data-val="fadeIn">' + t('off') + '</b></div>' +
           '<p class="scn-hint">' + t('hint') + '</p>' +
+          '<p class="scn-hint scn-hint--dim">' + t('hint2') + '</p>' +
           '<div class="scn-lang"><span>' + t('langLabel') + '</span>' +
             '<button type="button" data-lang="ru"' + (lang === 'ru' ? ' class="m-on"' : '') + '>RU</button>' +
             '<button type="button" data-lang="en"' + (lang === 'en' ? ' class="m-on"' : '') + '>EN</button>' +
@@ -583,9 +785,12 @@
       audioCfg.bass = 0;
       audioCfg.mid = 0;
       audioCfg.treble = 0;
-      audioCfg.crossfade = 0;
+      audioCfg.fadeOut = 0;
+      audioCfg.fadeIn = 0;
       saveAudioCfg();
       applyEq();
+      audio.fadeOut = false;
+      audio.advancing = false;
       setMaster(1, 0.2);
       syncSettings();
     });
@@ -596,9 +801,12 @@
         inp.addEventListener('input', function () {
           var band = inp.getAttribute('data-band');
           var v = Number(inp.value) || 0;
-          if (band === 'crossfade') {
-            audioCfg.crossfade = Math.max(0, Math.min(12, Math.round(v)));
-            if (audioCfg.crossfade <= 0) { audio.fadeOut = false; setMaster(1, 0.2); }
+          if (band === 'fadeOut' || band === 'fadeIn') {
+            audioCfg[band] = clampSec(v);
+            if (audioCfg.fadeOut <= 0 && audio.fadeOut) {
+              audio.fadeOut = false;
+              setMaster(1, 0.2);
+            }
           } else {
             audioCfg[band] = clampDb(v);
             applyEq();
@@ -635,8 +843,6 @@
         });
       })(langs[l]);
     }
-
-    syncSettings();
   }
 
   function ensureSettings() {
@@ -657,6 +863,7 @@
     if (wasOpen) {
       var fresh = document.getElementById('scn-settings');
       if (fresh) fresh.classList.add('m-open');
+      syncSettings();
     }
   }
 
@@ -664,9 +871,9 @@
     ensureSettings();
     var wrap = document.getElementById('scn-settings');
     if (!wrap) return;
-    syncSettings();
     wrap.classList.add('m-open');
     document.documentElement.classList.add('scn-settings-open');
+    syncSettings();
   }
 
   function closeSettings() {
@@ -683,6 +890,12 @@
 
   window.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape' && e.keyCode !== 27) return;
+    var sw = document.getElementById('scn-stats');
+    if (sw && sw.classList.contains('m-open')) {
+      closeStats();
+      e.stopPropagation();
+      return;
+    }
     var wrap = document.getElementById('scn-settings');
     if (wrap && wrap.classList.contains('m-open')) {
       closeSettings();
@@ -758,14 +971,17 @@
       if (navigator.mediaSession && navigator.mediaSession.playbackState === 'playing') return true;
       if (navigator.mediaSession && navigator.mediaSession.playbackState === 'paused') return false;
     } catch (e) { }
-    var btn = document.querySelector('[class*="playControls"] [class*="play"]');
+    // .playControls__elements also matches [class*="play"], so use exact classes
+    var btn = document.querySelector('.playControls__play') || document.querySelector('.playControl');
     if (btn) {
-      var label = (btn.getAttribute('aria-label') || btn.getAttribute('title') || '').toLowerCase();
+      if (/(^|\s)playing(\s|$)/.test(btn.className || '')) return true;
+      var label = (btn.getAttribute('title') || btn.getAttribute('aria-label') || '').toLowerCase();
       if (label.indexOf('pause') >= 0 || label.indexOf('пауза') >= 0) return true;
-      if (/(^|\s)(playing|isPlaying|m-playing)(\s|$)/.test(btn.className || '')) return true;
+      if (label.indexOf('play') >= 0 || label.indexOf('воспроизв') >= 0) return false;
     }
     return false;
   }
+  window.__SCN_IS_PLAYING__ = isPlaying;
 
   var lastSent = '';
   function updateState() {
@@ -851,6 +1067,367 @@
   window.addEventListener('beforeunload', function () { saveSession(true); });
   window.addEventListener('load', restoreScroll);
 
+  /* ============================================================
+     LISTENING STATISTICS — how long, who, what and when.
+     Everything stays in localStorage of the current profile.
+     ============================================================ */
+  var STATS_KEY = 'scn-stats-v1';
+  var stats = loadStats();
+  var statsLastTick = 0, statsLastSave = 0, statsTrack = '', statsTrackSec = 0;
+  var statsPeriod = 'week';
+  var WD = {
+    ru: ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'],
+    en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+  };
+  var MONTHS = {
+    ru: ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'],
+    en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  };
+
+  function loadStats() {
+    var d = { days: {}, meta: {}, first: 0 };
+    try {
+      var raw = localStorage.getItem(STATS_KEY);
+      if (raw) {
+        var o = JSON.parse(raw);
+        if (o && o.days) {
+          d.days = o.days || {};
+          d.meta = o.meta || {};
+          d.first = o.first || 0;
+        }
+      }
+    } catch (e) { }
+    return d;
+  }
+  function saveStats() { try { localStorage.setItem(STATS_KEY, JSON.stringify(stats)); } catch (e) { } }
+  function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+  function dateKey(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+  function parseKey(k) { var p = k.split('-'); return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])); }
+  function addDays(d, n) { var x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() + n); return x; }
+  function statKey() {
+    var a = document.querySelector('.playbackSoundBadge__titleLink');
+    var href = (a && a.getAttribute('href')) || '';
+    return href.split('?')[0].replace(/^https?:\/\/soundcloud\.com/, '');
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function pruneStats() {
+    var keys = Object.keys(stats.days);
+    if (keys.length > 1200) {
+      keys.sort();
+      for (var i = 0; i < keys.length - 1200; i++) delete stats.days[keys[i]];
+    }
+    var mk = Object.keys(stats.meta);
+    if (mk.length > 1500) {
+      for (var j = 0; j < mk.length - 1500; j++) delete stats.meta[mk[j]];
+    }
+  }
+
+  function tickStats() {
+    var playing = isPlaying();
+    if (!playing) { statsLastTick = 0; return; }
+    var key = statKey();
+    if (!key) return;
+    var b = badge();
+    if (!b.title) return;
+    var now = Date.now();
+    var dt = statsLastTick ? Math.min(30, (now - statsLastTick) / 1000) : 1;
+    if (dt <= 0) return;
+    statsLastTick = now;
+
+    var dk = dateKey(new Date());
+    var day = stats.days[dk] || (stats.days[dk] = { t: 0, k: {}, a: {}, p: 0 });
+    if (!day.k) day.k = {};
+    if (!day.a) day.a = {};
+    day.t += dt;
+    day.k[key] = (day.k[key] || 0) + dt;
+    if (b.artist) day.a[b.artist] = (day.a[b.artist] || 0) + dt;
+
+    var m = stats.meta[key] || (stats.meta[key] = { title: '', artist: '', art: '', p: 0 });
+    if (b.title) m.title = b.title;
+    if (b.artist) m.artist = b.artist;
+    if (b.art) m.art = bigArt(b.art);
+
+    if (key !== statsTrack) {
+      statsTrack = key;
+      statsTrackSec = 0;
+    }
+    if (statsTrackSec < 20 && statsTrackSec + dt >= 20) {
+      var pm = stats.meta[statsTrack];
+      if (pm) pm.p = (pm.p || 0) + 1;
+      day.p = (day.p || 0) + 1;
+    }
+    statsTrackSec += dt;
+    if (!stats.first) stats.first = now;
+
+    if (now - statsLastSave > 5000) { statsLastSave = now; saveStats(); pruneStats(); }
+  }
+
+  function statsRange(mode) {
+    var today = new Date();
+    today.setHours(0, 0, 0, 0);
+    var n = mode === 'week' ? 7 : mode === 'month' ? 30 : mode === 'year' ? 365 : 0;
+    var start;
+    if (n > 0) start = addDays(today, -(n - 1));
+    else {
+      var all = Object.keys(stats.days).sort();
+      start = all.length ? parseKey(all[0]) : today;
+    }
+    var list = [];
+    for (var d = new Date(start); d <= today; d = addDays(d, 1)) list.push(dateKey(d));
+    return list;
+  }
+
+  function aggregate(mode) {
+    var list = statsRange(mode);
+    var res = { total: 0, plays: 0, artists: {}, tracks: {}, days: [] };
+    for (var i = 0; i < list.length; i++) {
+      var dk = list[i], d = stats.days[dk];
+      if (!d) { res.days.push({ key: dk, sec: 0 }); continue; }
+      res.total += d.t || 0;
+      res.plays += d.p || 0;
+      res.days.push({ key: dk, sec: d.t || 0 });
+      for (var a in d.a) res.artists[a] = (res.artists[a] || 0) + d.a[a];
+      for (var k in d.k) res.tracks[k] = (res.tracks[k] || 0) + d.k[k];
+    }
+    return res;
+  }
+
+  function topN(obj, n) {
+    var arr = [];
+    for (var k in obj) arr.push([k, obj[k]]);
+    arr.sort(function (a, b) { return b[1] - a[1]; });
+    return arr.slice(0, n);
+  }
+
+  function fmtTime(sec) {
+    sec = Math.round(sec || 0);
+    if (sec < 60) return sec + ' ' + t('secShort');
+    var m = Math.floor(sec / 60), h = Math.floor(m / 60), d = Math.floor(h / 24);
+    if (d > 0) return d + ' ' + t('dayShort') + ' ' + (h % 24) + ' ' + t('hourShort');
+    if (h > 0) return h + ' ' + t('hourShort') + ' ' + (m % 60) + ' ' + t('minShort');
+    return m + ' ' + t('minShort');
+  }
+
+  function levelOf(sec) {
+    if (!sec) return 0;
+    if (sec < 300) return 1;
+    if (sec < 900) return 2;
+    if (sec < 1800) return 3;
+    if (sec < 3600) return 4;
+    return 5;
+  }
+
+  function heatHtml(agg) {
+    if (!agg.days.length) return '';
+    var map = {};
+    for (var i = 0; i < agg.days.length; i++) map[agg.days[i].key] = agg.days[i].sec;
+    var first = parseKey(agg.days[0].key);
+    var end = parseKey(agg.days[agg.days.length - 1].key);
+
+    if (statsPeriod === 'week') {
+      var strip = '<div class="scn-week">';
+      for (var w = 0; w < agg.days.length; w++) {
+        var dk = agg.days[w].key, dt = parseKey(dk), sec = map[dk] || 0;
+        strip += '<div class="scn-wday">' +
+          '<span class="scn-cell scn-cell--big l' + levelOf(sec) + '" title="' + esc(dk + ' · ' + (sec ? fmtTime(sec) : t('noData'))) + '"></span>' +
+          '<b>' + WD[lang][dt.getDay()] + '</b><em>' + dt.getDate() + '</em></div>';
+      }
+      return strip + '</div>';
+    }
+
+    var start = addDays(first, -(first.getDay() === 0 ? 6 : first.getDay() - 1));
+    var cells = '', labels = '';
+    var col = 0, prevMonth = -1, d = new Date(start);
+    while (d <= end) {
+      if (d.getMonth() !== prevMonth) {
+        prevMonth = d.getMonth();
+        labels += '<span style="grid-column:' + (col + 1) + '">' + MONTHS[lang][d.getMonth()] + '</span>';
+      }
+      for (var r = 0; r < 7; r++) {
+        if (d > end) {
+          cells += '<i class="scn-cell scn-cell--void"></i>';
+        } else {
+          var key = dateKey(d), s = map[key] || 0;
+          cells += '<i class="scn-cell l' + levelOf(s) + '" title="' + esc(key + ' · ' + (s ? fmtTime(s) : t('noData'))) + '"></i>';
+        }
+        d = addDays(d, 1);
+      }
+      col++;
+    }
+    return '<div class="scn-heat"><div class="scn-heat-months" style="grid-template-columns:repeat(' + col + ',11px)">' + labels + '</div>' +
+      '<div class="scn-heat-grid" style="grid-template-columns:repeat(' + col + ',11px)">' + cells + '</div></div>';
+  }
+
+  function statsMarkup() {
+    var tabs = [['week', t('periodWeek')], ['month', t('periodMonth')], ['year', t('periodYear')], ['all', t('periodAll')]];
+    var tabHtml = '';
+    for (var i = 0; i < tabs.length; i++) {
+      tabHtml += '<button type="button" data-stats-period="' + tabs[i][0] + '"' +
+        (statsPeriod === tabs[i][0] ? ' class="m-on"' : '') + '>' + tabs[i][1] + '</button>';
+    }
+    return '<div class="scn-stats__card" role="dialog" aria-modal="true" aria-label="' + t('statsTitle') + '">' +
+      '<div class="scn-settings__head scn-stats__head"><div><b>' + t('statsTitle') + '</b><span>' + t('statsSub') + '</span></div>' +
+      '<button type="button" class="scn-settings__x" data-stats-close aria-label="' + t('close') + '">×</button></div>' +
+      '<div class="scn-stats__tabs">' + tabHtml + '</div>' +
+      '<div class="scn-stats__body" id="scn-stats-body"></div>' +
+      '<div class="scn-settings__foot scn-stats__foot"><button type="button" class="scn-ghost" data-stats-clear>' + t('clear') + '</button>' +
+      '<button type="button" class="scn-primary" data-stats-close>' + t('close') + '</button></div></div>';
+  }
+
+  function renderStatsBody() {
+    var body = document.getElementById('scn-stats-body');
+    if (!body) return;
+    var tabs = document.querySelectorAll('[data-stats-period]');
+    for (var t0 = 0; t0 < tabs.length; t0++) {
+      tabs[t0].classList.toggle('m-on', tabs[t0].getAttribute('data-stats-period') === statsPeriod);
+    }
+
+    var agg = aggregate(statsPeriod);
+    var tracks = topN(agg.tracks, 8);
+    var artists = topN(agg.artists, 5);
+    var html = '';
+
+    if (agg.total < 1) {
+      html = '<div class="scn-empty">' + t('empty') + '</div>';
+    } else {
+      html += '<div class="scn-cards">' +
+        '<div class="scn-card"><span>' + t('statTime') + '</span><b>' + fmtTime(agg.total) + '</b><i class="scn-card-glow"></i></div>' +
+        '<div class="scn-card"><span>' + t('statTracks') + '</span><b>' + Object.keys(agg.tracks).length + '</b></div>' +
+        '<div class="scn-card"><span>' + t('statArtists') + '</span><b>' + Object.keys(agg.artists).length + '</b></div>' +
+        '<div class="scn-card"><span>' + t('statPlays') + '</span><b>' + agg.plays + '</b></div>' +
+        '</div>';
+
+      html += '<div class="scn-cols"><div class="scn-panel"><h4>' + t('topArtists') + '</h4><ol class="scn-rows">';
+      var maxA = artists.length ? artists[0][1] : 1;
+      for (var a = 0; a < artists.length; a++) {
+        html += '<li><span class="scn-rank">' + (a + 1) + '</span>' +
+          '<span class="scn-row-main"><b>' + esc(artists[a][0]) + '</b></span>' +
+          '<span class="scn-row-bar"><i style="width:' + Math.max(3, Math.round(artists[a][1] / maxA * 100)) + '%"></i></span>' +
+          '<span class="scn-row-time">' + fmtTime(artists[a][1]) + '</span></li>';
+      }
+      html += '</ol></div>';
+
+      html += '<div class="scn-panel"><h4>' + t('topTracks') + '</h4><ol class="scn-rows scn-rows--tracks">';
+      var maxT = tracks.length ? tracks[0][1] : 1;
+      for (var tr = 0; tr < tracks.length; tr++) {
+        var key = tracks[tr][0], meta = stats.meta[key] || {};
+        html += '<li><span class="scn-rank">' + (tr + 1) + '</span>' +
+          (meta.art ? '<i class="scn-art" style="background-image:url(&quot;' + esc(meta.art) + '&quot;)"></i>' : '<i class="scn-art"></i>') +
+          '<span class="scn-row-main"><b>' + esc(meta.title || key) + '</b><em>' + esc(meta.artist || '') + '</em></span>' +
+          '<span class="scn-row-bar"><i style="width:' + Math.max(3, Math.round(tracks[tr][1] / maxT * 100)) + '%"></i></span>' +
+          '<span class="scn-row-time">' + fmtTime(tracks[tr][1]) + '</span></li>';
+      }
+      html += '</ol></div></div>';
+    }
+
+    html += '<div class="scn-panel scn-panel--heat"><h4>' + t('activity') + '</h4>' + heatHtml(agg) +
+      '<div class="scn-legend"><span>' + t('less') + '</span>' +
+      '<i class="scn-cell l0"></i><i class="scn-cell l1"></i><i class="scn-cell l2"></i><i class="scn-cell l3"></i><i class="scn-cell l4"></i><i class="scn-cell l5"></i>' +
+      '<span>' + t('more') + '</span></div></div>';
+
+    body.innerHTML = html;
+  }
+
+  function ensureStats() {
+    if (document.getElementById('scn-stats') || !document.body) return;
+    var wrap = document.createElement('div');
+    wrap.id = 'scn-stats';
+    wrap.className = 'scn-stats';
+    wrap.innerHTML = statsMarkup();
+    document.body.appendChild(wrap);
+
+    wrap.addEventListener('click', function (e) { if (e.target === wrap) closeStats(); });
+    var closers = wrap.querySelectorAll('[data-stats-close]');
+    for (var i = 0; i < closers.length; i++) closers[i].addEventListener('click', closeStats);
+
+    var tabs = wrap.querySelectorAll('[data-stats-period]');
+    for (var j = 0; j < tabs.length; j++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          statsPeriod = btn.getAttribute('data-stats-period');
+          renderStatsBody();
+        });
+      })(tabs[j]);
+    }
+
+    var clear = wrap.querySelector('[data-stats-clear]');
+    if (clear) clear.addEventListener('click', function () {
+      if (clear.getAttribute('data-armed') === '1') {
+        stats = { days: {}, meta: {}, first: 0 };
+        saveStats();
+        renderStatsBody();
+        clear.removeAttribute('data-armed');
+        clear.textContent = t('clear');
+        return;
+      }
+      clear.setAttribute('data-armed', '1');
+      clear.textContent = t('clearSure');
+      setTimeout(function () {
+        if (clear) { clear.removeAttribute('data-armed'); clear.textContent = t('clear'); }
+      }, 3200);
+    });
+  }
+
+  function openStats() {
+    closeSettings();
+    ensureStats();
+    var wrap = document.getElementById('scn-stats');
+    if (!wrap) return;
+    wrap.classList.add('m-open');
+    document.documentElement.classList.add('scn-stats-open');
+    renderStatsBody();
+  }
+
+  function closeStats() {
+    var wrap = document.getElementById('scn-stats');
+    if (wrap) wrap.classList.remove('m-open');
+    document.documentElement.classList.remove('scn-stats-open');
+  }
+
+  function rebuildStats() {
+    var wrap = document.getElementById('scn-stats');
+    var wasOpen = !!(wrap && wrap.classList.contains('m-open'));
+    if (wrap) wrap.parentNode.removeChild(wrap);
+    ensureStats();
+    if (wasOpen) {
+      var fresh = document.getElementById('scn-stats');
+      if (fresh) fresh.classList.add('m-open');
+      renderStatsBody();
+    }
+  }
+
+  var SCN_STATS_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.4 13.6V9.2M6.2 13.6V4.8M10 13.6V7M13.8 13.6V2.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+
+  function ensureHeaderStats() {
+    var left = document.querySelector('.header__left');
+    if (!left) return;
+    var b = document.getElementById('scn-stats-link');
+    if (!b) {
+      b = document.createElement('button');
+      b.type = 'button';
+      b.id = 'scn-stats-link';
+      b.className = 'scn-home-link scn-stats-link';
+      b.innerHTML = SCN_STATS_ICON + '<span></span>';
+      b.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        openStats();
+      });
+      left.appendChild(b);
+    }
+    b.title = t('statsTitle');
+    b.setAttribute('aria-label', t('statsTitle'));
+    var sp = b.querySelector('span');
+    if (sp) sp.textContent = t('stats');
+  }
+
+  window.__SCN_STATS__ = stats;
+  window.__SCN_TICK_STATS__ = tickStats;
+
   /* ---------- scheduling / self healing ---------- */
   var pending = false;
   function schedule() {
@@ -879,6 +1456,7 @@
       ensureObserver();
       ensureLayers();
       ensureHeaderHome();
+      ensureHeaderStats();
       ensurePlayerUi();
       ensureVisualizer();
       updateFullState();
@@ -896,10 +1474,15 @@
   tick();
   restoreScroll();
   setInterval(tick, 800);
+  setInterval(tickStats, 1000);
   // the transition needs a finer clock than the 800 ms UI tick
   setInterval(function () {
-    if (audio.chain && audioCfg.crossfade > 0) { try { tickAudio(isPlaying()); } catch (e) { } }
-  }, 180);
+    if (audio.chain && (audioCfg.fadeOut > 0 || audioCfg.fadeIn > 0)) {
+      try { tickAudio(isPlaying()); } catch (e) { }
+    }
+  }, 150);
+  window.addEventListener('pagehide', function () { saveStats(); });
+  window.addEventListener('beforeunload', function () { saveStats(); });
   window.addEventListener('popstate', schedule);
   window.addEventListener('hashchange', schedule);
   document.addEventListener('visibilitychange', schedule);
