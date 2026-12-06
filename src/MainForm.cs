@@ -28,6 +28,13 @@ namespace SoundCloudNeon
         readonly bool noPlay;
         readonly bool fullProbe;
         readonly bool settingsProbe;
+        readonly bool barPinned;
+
+        const int BAR_FULL = 52;
+        const int BAR_PEEK = 7;
+        readonly Timer barWatch = new Timer { Interval = 120 };
+        bool barShown = true;
+        int barLeaveAt;
 
         CoreWebView2Environment env;
         readonly System.Collections.Generic.List<string> authMessages = new System.Collections.Generic.List<string>();
@@ -35,7 +42,7 @@ namespace SoundCloudNeon
         string jsText = "";
         string scriptId;
 
-        public MainForm(bool auto, string url, bool noPlay, string profile, string authProbeMode, bool fullProbe = false, bool settingsProbe = false)
+        public MainForm(bool auto, string url, bool noPlay, string profile, string authProbeMode, bool fullProbe = false, bool settingsProbe = false, bool barProbe = false)
         {
             autoMode = auto;
             this.authProbeMode = authProbeMode;
@@ -43,6 +50,7 @@ namespace SoundCloudNeon
             this.noPlay = noPlay;
             this.fullProbe = fullProbe;
             this.settingsProbe = settingsProbe;
+            this.barPinned = barProbe;
             startUrl = string.IsNullOrWhiteSpace(url) ? START_URL : url;
 
             assetsDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets");
@@ -96,6 +104,50 @@ namespace SoundCloudNeon
             bar.MouseDown += DragWindow;
 
             KeyDown += OnKeyDown;
+            InitBarAutoHide();
+        }
+
+        /// <summary>The title strip tucks itself away and only slides back when the
+        /// pointer touches the top edge, so the page gets the whole window.</summary>
+        void InitBarAutoHide()
+        {
+            barWatch.Tick += (s, e) => WatchBar();
+            barWatch.Start();
+            if (barPinned) { bar.Height = BAR_FULL; return; }
+            // keep the chrome visible for a moment on launch so it is discoverable
+            barLeaveAt = Environment.TickCount + 1400;
+        }
+
+        void WatchBar()
+        {
+            if (chromeHidden || WindowState == FormWindowState.Minimized) return;
+            if (barPinned) { ShowBar(); return; }
+
+            var p = PointToClient(Cursor.Position);
+            int top = Padding.Top;
+            int edge = barShown ? BAR_FULL : BAR_PEEK;
+            bool overBar = p.X >= 0 && p.X < ClientSize.Width && p.Y >= 0 && p.Y < top + edge + 2;
+
+            if (overBar) { ShowBar(); barLeaveAt = 0; return; }
+            if (!barShown) return;
+
+            if (barLeaveAt == 0) barLeaveAt = Environment.TickCount;
+            else if (Environment.TickCount - barLeaveAt > 420) HideBar();
+        }
+
+        void ShowBar()
+        {
+            if (barShown) return;
+            barShown = true;
+            bar.Height = BAR_FULL;
+        }
+
+        void HideBar()
+        {
+            if (!barShown) return;
+            barShown = false;
+            bar.Height = BAR_PEEK;
+            barLeaveAt = 0;
         }
 
         /// <summary>Home button in the title bar and Alt+Home both return to the discovery screen.</summary>
@@ -181,7 +233,7 @@ namespace SoundCloudNeon
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "РќРµ СѓРґР°Р»РѕСЃСЊ Р·Р°РїСѓСЃС‚РёС‚СЊ WebView2:\n\n" + ex.Message,
+                MessageBox.Show(this, "Не удалось запустить WebView2:\n\n" + ex.Message,
                     "SoundCloud Neon", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 Close();
             }
@@ -249,8 +301,8 @@ namespace SoundCloudNeon
             core.DocumentTitleChanged += (s, ev) =>
             {
                 if (string.IsNullOrEmpty(core.DocumentTitle)) return;
-                var t = core.DocumentTitle.Replace(" by ", " вЂ” ");
-                Text = t + " В· SoundCloud Neon";
+                var t = core.DocumentTitle.Replace(" by ", " — ");
+                Text = t + " · SoundCloud Neon";
             };
             core.ContainsFullScreenElementChanged += (s, ev) =>
             {
@@ -831,6 +883,12 @@ namespace SoundCloudNeon
                 catch { }
                 await Task.Delay(1200);
             }
+            if (!barPinned)
+            {
+                // park the pointer over the page so the auto-hidden title strip is really hidden
+                try { Cursor.Position = PointToScreen(new Point(ClientSize.Width / 2, ClientSize.Height / 2)); } catch { }
+                await Task.Delay(900);
+            }
             try { await web.CoreWebView2.ExecuteScriptAsync("window.scrollTo(0,0);"); } catch { }
             await Task.Delay(700);
             await DumpDiagnosticsAsync(outDir);
@@ -856,6 +914,7 @@ namespace SoundCloudNeon
 
                 var geo = web.ClientSize.Width + "x" + web.ClientSize.Height +
                           " form=" + Width + "x" + Height + " state=" + WindowState +
+                          " bar=" + bar.Height + " barVis=" + bar.Visible +
                           " bounds=" + Bounds;
                 File.WriteAllText(Path.Combine(outDir, "size.txt"), geo, Encoding.UTF8);
 
@@ -876,12 +935,13 @@ namespace SoundCloudNeon
                     "r.playerFull=document.documentElement.classList.contains('scn-player-full');" +
                     "r.scnBtns=document.querySelectorAll('.scn-pbtn').length;" +
                     "r.settings=!!document.getElementById('scn-settings');" +
+                    "r.profile=(function(){var u=document.querySelector('.profileHeaderInfo__userName');if(!u)return null;function cs(s){var e=document.querySelector(s);if(!e)return null;var c=getComputedStyle(e);return {bg:c.backgroundColor,img:c.backgroundImage.slice(0,70),color:c.color,radius:c.borderRadius};}return {user:cs('.profileHeaderInfo__userName'),add:cs('.profileHeaderInfo__additional'),content:cs('.profileHeaderInfo__content'),info:cs('.profileHeaderInfo'),hdr:cs('.profileHeader'),bar:cs('.userInfoBar'),tabs:cs('.profileTabs')};})();" +
                     "}catch(e){r.err=String(e);}return JSON.stringify(r);})()";
                 var probe = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(probeJs));
                 File.WriteAllText(Path.Combine(outDir, "probe.json"), probe, Encoding.UTF8);
 
                 var styleJs =
-                    "(function(){var out=[];var sels=['.fullHero','.fullHero .backgroundGradient','.backgroundGradient__buffer','.backgroundGradient__imageOverlay','.fullHero__foreground','.soundTitle__title','.playControls__play','.playControls','.playControls__inner','.playControls__bg','.playbackSoundBadge','.playControls__wrapper','.playControls__elements','.playControls__timeline','.playControls__soundBadge','.playbackSoundBadge__titleContextContainer','.playControls__volume','.scn-pbtn','.scn-expand','.scn-gear','#scn-settings','.l-about-main','.commentItem','.commentsList','.commentsList .lazyLoadingList__list','.l-about-right','.commentsList .loading','.commentsList__item','.truncatedAudioInfo','.truncatedAudioInfo__content','.listenDetails__partialInfo','.listenInfo','.commentsList__header','.commentsList__title','.commentsList__actualTitle','.commentsList__sortSelect'];" +
+                    "(function(){var out=[];var sels=['.fullHero','.fullHero .backgroundGradient','.backgroundGradient__buffer','.backgroundGradient__imageOverlay','.fullHero__foreground','.soundTitle__title','.playControls__play','.playControls','.playControls__inner','.playControls__bg','.playbackSoundBadge','.playControls__wrapper','.playControls__elements','.playControls__timeline','.playControls__soundBadge','.playbackSoundBadge__titleContextContainer','.playControls__volume','.scn-pbtn','.scn-expand','.scn-gear','#scn-settings','.l-about-main','.commentItem','.commentsList','.commentsList .lazyLoadingList__list','.l-about-right','.commentsList .loading','.commentsList__item','.truncatedAudioInfo','.truncatedAudioInfo__content','.listenDetails__partialInfo','.listenInfo','.commentsList__header','.commentsList__title','.commentsList__actualTitle','.commentsList__sortSelect','.playbackSoundBadge__actions','.playbackSoundBadge__actions .sc-button','.playControls__prev','.playControls__shuffle','.playControls__repeat'];" +
                     "for(var i=0;i<sels.length;i++){var el=document.querySelector(sels[i]);if(!el){out.push(sels[i]+' : NONE');continue;}" +
                     "var c=getComputedStyle(el),b=el.getBoundingClientRect();" +
                     "out.push(sels[i]+' | bg='+c.backgroundColor+' | img='+c.backgroundImage.slice(0,120)+' | filter='+c.filter+' | op='+c.opacity+' | size='+c.fontSize+' | rect='+[Math.round(b.x),Math.round(b.y),Math.round(b.width),Math.round(b.height)].join(',')+' | z='+c.zIndex+' | vis='+c.visibility);}" +
