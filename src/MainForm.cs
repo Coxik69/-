@@ -51,13 +51,16 @@ namespace SoundCloudNeon
             this.fullProbe = fullProbe;
             this.settingsProbe = settingsProbe;
             this.barPinned = barProbe;
-            startUrl = string.IsNullOrWhiteSpace(url) ? START_URL : url;
 
             assetsDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets");
             dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SoundCloudNeon");
             // a named profile keeps a second instance (diagnostics) off the real session
             if (!string.IsNullOrWhiteSpace(profile))
                 dataDir = Path.Combine(dataDir, "profiles", profile.Trim());
+
+            // restore the last visited page unless an explicit URL was given
+            string savedStart = string.IsNullOrWhiteSpace(url) ? LoadLastUrl() : null;
+            startUrl = !string.IsNullOrWhiteSpace(url) ? url : (!string.IsNullOrEmpty(savedStart) ? savedStart : START_URL);
 
             Text = "SoundCloud Neon";
             FormBorderStyle = FormBorderStyle.None;
@@ -72,6 +75,56 @@ namespace SoundCloudNeon
 
             BuildUi();
             LoadThemeFiles();
+        }
+
+        /// <summary>Last page is kept in the profile so the next launch opens where the user left off.</summary>
+        string LoadLastUrl()
+        {
+            try
+            {
+                var file = Path.Combine(dataDir, "scn-state", "last.json");
+                if (!File.Exists(file)) return null;
+                var text = File.ReadAllText(file, Encoding.UTF8);
+                var key = "\"url\"";
+                var i = text.IndexOf(key, StringComparison.Ordinal);
+                if (i < 0) return null;
+                i = text.IndexOf('"', i + key.Length);
+                if (i < 0) return null;
+                var sb = new StringBuilder();
+                for (i++; i < text.Length; i++)
+                {
+                    var c = text[i];
+                    if (c == '\\' && i + 1 < text.Length)
+                    {
+                        var n = text[++i];
+                        sb.Append(n == '/' ? '/' : n == 'n' ? '\n' : n == 't' ? '\t' : n);
+                        continue;
+                    }
+                    if (c == '"') break;
+                    sb.Append(c);
+                }
+                var url = sb.ToString();
+                if (url.StartsWith("https://soundcloud.com/", StringComparison.OrdinalIgnoreCase)) return url;
+            }
+            catch { }
+            return null;
+        }
+
+        void SaveSessionUrl(string url)
+        {
+            try
+            {
+                Uri uri;
+                if (string.IsNullOrEmpty(url) || !Uri.TryCreate(url, UriKind.Absolute, out uri)) return;
+                if (!uri.Host.EndsWith("soundcloud.com", StringComparison.OrdinalIgnoreCase)) return;
+                var dir = Path.Combine(dataDir, "scn-state");
+                Directory.CreateDirectory(dir);
+                var json = "{\"url\":\"" + url.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"}";
+                var file = Path.Combine(dir, "last.json");
+                try { if (File.Exists(file) && File.ReadAllText(file, Encoding.UTF8) == json) return; } catch { }
+                File.WriteAllText(file, json, Encoding.UTF8);
+            }
+            catch { }
         }
 
         void BuildUi()
@@ -635,6 +688,10 @@ namespace SoundCloudNeon
                 // idle bars read as a stray row of dashes in an empty title bar
                 bar.Bars.Visible = playing;
             }
+            else if (p[0] == "session" && p.Length >= 2)
+            {
+                SaveSessionUrl(p[1]);
+            }
             else if (p[0] == "authprobe")
             {
                 authMessages.Add(msg);
@@ -935,6 +992,9 @@ namespace SoundCloudNeon
                     "r.playerFull=document.documentElement.classList.contains('scn-player-full');" +
                     "r.scnBtns=document.querySelectorAll('.scn-pbtn').length;" +
                     "r.settings=!!document.getElementById('scn-settings');" +
+                    "r.href=location.href;r.scroll=Math.round(window.scrollY||0);" +
+                    "r.session=(function(){try{return localStorage.getItem('scn-session-v1')||'';}catch(e){return '';}})();" +
+                    "r.tech=(function(){var a=document.querySelectorAll('audio'),o={n:a.length,hls:typeof window.Hls,sc:typeof window.sc,ms:typeof window.MediaSource,srcs:[]};for(var i=0;i<a.length;i++)o.srcs.push((a[i].currentSrc||a[i].src||'').slice(0,80));try{var h=window.__sc_hydration||[];for(var j=0;j<h.length;j++)if(h[j].hydratable==='apiClient')o.cid=(h[j].data&&h[j].data.id)||'';}catch(e){}return o;})();" +
                     "r.profile=(function(){var u=document.querySelector('.profileHeaderInfo__userName');if(!u)return null;function cs(s){var e=document.querySelector(s);if(!e)return null;var c=getComputedStyle(e);return {bg:c.backgroundColor,img:c.backgroundImage.slice(0,70),color:c.color,radius:c.borderRadius};}return {user:cs('.profileHeaderInfo__userName'),add:cs('.profileHeaderInfo__additional'),content:cs('.profileHeaderInfo__content'),info:cs('.profileHeaderInfo'),hdr:cs('.profileHeader'),bar:cs('.userInfoBar'),tabs:cs('.profileTabs')};})();" +
                     "}catch(e){r.err=String(e);}return JSON.stringify(r);})()";
                 var probe = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(probeJs));

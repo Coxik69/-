@@ -1177,7 +1177,7 @@ html.scn-player-full .playControls__inner::after {
   pointer-events: none;
 }
 html.scn-player-full .playControls__wrapper {
-  position: relative !important; z-index: 2 !important;
+  position: relative !important; z-index: 3 !important;
   width: min(820px, 92vw) !important;
   max-width: none !important;
   padding: 0 !important;
@@ -1383,6 +1383,25 @@ html.scn-player-full .scn-pbtn svg { width: 19px !important; height: 19px !impor
 }
 .scn-band--fade { grid-template-columns: 132px 1fr 56px; }
 .scn-hint { margin: 2px 0 0; font-size: 12px; line-height: 1.5; color: #8d85a6; }
+.scn-lang {
+  display: flex; align-items: center; gap: 6px;
+  margin-top: 14px; font-size: 12px; color: #8d85a6;
+}
+.scn-lang > span { margin-right: 4px; letter-spacing: .04em; text-transform: uppercase; }
+.scn-lang button {
+  min-width: 38px; padding: 5px 10px;
+  border: 1px solid rgba(170, 130, 255, .2);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .04);
+  color: #c9c2e0; font-size: 11px; font-weight: 700; letter-spacing: .06em;
+  cursor: pointer; transition: background .16s ease, border-color .16s ease, color .16s ease;
+}
+.scn-lang button:hover { border-color: rgba(255, 45, 149, .45); color: #fff; }
+.scn-lang button.m-on {
+  background: linear-gradient(135deg, rgba(255, 61, 159, .9), rgba(139, 61, 255, .9));
+  border-color: transparent; color: #fff;
+  box-shadow: 0 8px 20px -10px rgba(255, 45, 149, .9);
+}
 .scn-settings__foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 20px; }
 .scn-ghost, .scn-primary {
   padding: 10px 18px;
@@ -1635,3 +1654,24 @@ html.scn-player-full .playbackSoundBadge__titleLink { font-size: 28px !important
 .spotlight__item:hover { background: rgba(255, 255, 255, 0.035) !important; }
 .soundList__item .sound { border-radius: 14px !important; }
 .soundList__item .sound:hover { background: rgba(255, 255, 255, 0.04) !important; }
+
+/* ============================================================
+   FULL-SCREEN SPECTRUM
+   ============================================================ */
+.scn-viz { display: none; }
+html.scn-player-full .scn-viz {
+  display: block;
+  position: absolute; left: 0; right: 0; bottom: 0;
+  width: 100% !important; height: 28vh;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  animation: scn-viz-in .5s ease forwards;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 46%);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 46%);
+  filter: drop-shadow(0 0 22px rgba(255, 45, 149, 0.3));
+}
+@keyframes scn-viz-in { to { opacity: .42; } }
+@media (prefers-reduced-motion: reduce) {
+  html.scn-player-full .scn-viz { animation: none; opacity: .34; }
+}

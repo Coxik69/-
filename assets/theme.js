@@ -10,6 +10,55 @@
   };
 
   /* ============================================================
+     LANGUAGE — Russian by default, English optional. Only our own
+     additions (player tools, settings, home link) are translated;
+     SoundCloud's page is left exactly as it ships.
+     ============================================================ */
+  var LANG_KEY = 'scn-lang-v1';
+  var lang = 'ru';
+  try { if (localStorage.getItem(LANG_KEY) === 'en') lang = 'en'; } catch (e) { }
+  var STR = {
+    ru: {
+      home: 'Главная', homeTitle: 'На главную',
+      expand: 'Плеер на весь экран', collapse: 'Свернуть плеер',
+      gear: 'Эквалайзер и переходы',
+      settingsTitle: 'Звук и переходы',
+      settingsSub: 'Эквалайзер и плавная смена трека',
+      low: 'Низкие', mid: 'Средние', high: 'Высокие',
+      flat: 'Плоско', bass: 'Басы', vocal: 'Вокал', edm: 'Электро',
+      crossfade: 'Плавный переход', off: 'выкл', secSuffix: ' с', db: 'дБ',
+      hint: 'В конце трека звук плавно затухает, а следующий трек появляется с нарастанием. 0 — выключено.',
+      reset: 'Сбросить', done: 'Готово', close: 'Закрыть', langLabel: 'Язык'
+    },
+    en: {
+      home: 'Home', homeTitle: 'Go home',
+      expand: 'Full-screen player', collapse: 'Collapse player',
+      gear: 'Equalizer & transitions',
+      settingsTitle: 'Sound & transitions',
+      settingsSub: 'Equalizer and smooth track change',
+      low: 'Bass', mid: 'Mid', high: 'Treble',
+      flat: 'Flat', bass: 'Bass', vocal: 'Vocal', edm: 'EDM',
+      crossfade: 'Smooth transition', off: 'off', secSuffix: ' s', db: 'dB',
+      hint: 'At the end of a track the sound fades out and the next one fades in. 0 — off.',
+      reset: 'Reset', done: 'Done', close: 'Close', langLabel: 'Language'
+    }
+  };
+  function t(key) { return (STR[lang] && STR[lang][key]) || STR.ru[key] || key; }
+
+  function applyLang() {
+    try { localStorage.setItem(LANG_KEY, lang); } catch (e) { }
+    try { document.documentElement.lang = lang; } catch (e) { }
+    var own = document.getElementById('scn-home-link');
+    if (own) { own.title = t('homeTitle'); var sp = own.querySelector('span'); if (sp) sp.textContent = t('home'); }
+    var labels = [['scn-expand', 'expand'], ['scn-gear', 'gear'], ['scn-collapse', 'collapse'], ['scn-home', 'homeTitle']];
+    for (var i = 0; i < labels.length; i++) {
+      var b = document.getElementById(labels[i][0]);
+      if (b) { b.title = t(labels[i][1]); b.setAttribute('aria-label', t(labels[i][1])); }
+    }
+    if (document.getElementById('scn-settings')) rebuildSettings();
+  }
+
+  /* ============================================================
      AUDIO — 3-band equalizer + smooth end-of-track transition
      SoundCloud renders through Web Audio, so the only entry point is
      to wrap AudioContext and reroute every node that reaches the
@@ -86,14 +135,25 @@
           limiter.release.value = 0.25;
           var master = ctx.createGain();
           master.gain.value = 1;
+          var analyser = null;
           low.connect(mid);
           mid.connect(high);
           high.connect(limiter);
           limiter.connect(master);
-          origConnect.call(master, ctx.destination);
-          ctx.__scnChain = { low: low, mid: mid, high: high, limiter: limiter, master: master };
+          try {
+            analyser = ctx.createAnalyser();
+            analyser.fftSize = 1024;
+            analyser.smoothingTimeConstant = 0.82;
+            origConnect.call(master, analyser);
+            origConnect.call(analyser, ctx.destination);
+          } catch (e) {
+            analyser = null;
+            origConnect.call(master, ctx.destination);
+          }
+          ctx.__scnChain = { low: low, mid: mid, high: high, limiter: limiter, master: master, analyser: analyser };
           audio.ctx = ctx;
           audio.chain = ctx.__scnChain;
+          audio.analyser = analyser;
           applyEq();
         } catch (e) { }
         return ctx.__scnChain || null;
@@ -136,6 +196,28 @@
     } catch (e) { }
   }
 
+  /* Equal-power (cosine) fade used for the end-of-track transition. A linear
+     ramp sounds like a dip in the middle; this keeps perceived loudness steady. */
+  function fadeMaster(value, seconds) {
+    var c = audio.chain, ctx = audio.ctx;
+    if (!c || !ctx) return;
+    try {
+      var g = c.master.gain, t = ctx.currentTime;
+      var from = Math.max(0.0001, Math.min(1, g.value));
+      var target = Math.max(0.0001, Math.min(1, value));
+      g.cancelScheduledValues(t);
+      if (seconds <= 0) { g.setValueAtTime(target, t); return; }
+      var n = 64, curve = new Float32Array(n);
+      for (var i = 0; i < n; i++) {
+        var x = i / (n - 1);
+        var s = (1 - Math.cos(Math.PI * x)) / 2;
+        curve[i] = Math.max(0.0001, from + (target - from) * s);
+      }
+      try { g.setValueCurveAtTime(curve, t, seconds); }
+      catch (e) { g.setValueAtTime(from, t); g.linearRampToValueAtTime(target, t + seconds); }
+    } catch (e) { }
+  }
+
   function progress() {
     var w = document.querySelector('.playbackTimeline__progressWrapper');
     if (!w) return null;
@@ -169,7 +251,7 @@
       audio.advancing = false;
       if (wasFading && audioCfg.crossfade > 0) {
         setMaster(0.0001, 0);
-        setMaster(1, Math.min(audioCfg.crossfade, 8));
+        fadeMaster(1, Math.min(audioCfg.crossfade, 4));
       } else {
         setMaster(1, 0.15);
       }
@@ -196,7 +278,7 @@
       audio.fadeOut = false;
       audio.advancing = false;
       setMaster(0.0001, 0);
-      setMaster(1, Math.min(audioCfg.crossfade, 8));
+      fadeMaster(1, Math.min(audioCfg.crossfade, 4));
       return;
     }
 
@@ -219,9 +301,10 @@
       audio.fadeAt = Date.now();
       audio.advancing = false;
       setMaster(1, 0);
-      setMaster(0.0001, Math.min(audioCfg.crossfade, Math.max(0.6, remain)));
+      fadeMaster(0.0001, Math.min(audioCfg.crossfade, Math.max(0.6, remain)));
     }
-    if (audio.fadeOut && !audio.advancing && remain <= 0.2 && canNext()) {
+    var swapAt = Math.max(0.25, Math.min(0.9, audioCfg.crossfade * 0.18));
+    if (audio.fadeOut && !audio.advancing && remain <= swapAt && canNext()) {
       audio.advancing = true;
       try { document.querySelector('.playControls__next').click(); } catch (e) { }
     }
@@ -262,6 +345,72 @@
     av.appendChild(eq);
   }
 
+  /* ---------- full-screen spectrum visualizer ---------- */
+  var vizRaf = 0;
+  function stopViz() {
+    if (vizRaf) { cancelAnimationFrame(vizRaf); vizRaf = 0; }
+  }
+
+  function startViz() {
+    if (vizRaf) return;
+    var c = document.getElementById('scn-viz');
+    var an = audio.analyser;
+    if (!c || !an) return;
+    var g = c.getContext('2d');
+    if (!g) return;
+    var data = new Uint8Array(an.frequencyBinCount);
+    var bars = 72;
+    function frame() {
+      vizRaf = requestAnimationFrame(frame);
+      if (!isFull() || !document.body.contains(c)) { stopViz(); return; }
+      var cw = c.clientWidth, ch = c.clientHeight;
+      if (!cw || !ch) return;
+      var dpr = Math.min(2, window.devicePixelRatio || 1);
+      if (c.width !== Math.round(cw * dpr) || c.height !== Math.round(ch * dpr)) {
+        c.width = Math.round(cw * dpr);
+        c.height = Math.round(ch * dpr);
+      }
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.clearRect(0, 0, cw, ch);
+      an.getByteFrequencyData(data);
+      var grad = g.createLinearGradient(0, ch, 0, 0);
+      grad.addColorStop(0, 'rgba(255, 61, 159, 0.92)');
+      grad.addColorStop(0.55, 'rgba(190, 70, 255, 0.55)');
+      grad.addColorStop(1, 'rgba(110, 160, 255, 0.18)');
+      g.fillStyle = grad;
+      var usable = Math.floor(data.length * 0.62);
+      var step = usable / bars;
+      var n = Math.max(1, Math.floor(step));
+      var bw = cw / bars;
+      for (var i = 0; i < bars; i++) {
+        var sum = 0;
+        var base = Math.floor(i * step);
+        for (var j = 0; j < n; j++) sum += data[base + j] || 0;
+        var v = sum / n / 255;
+        var bh = Math.pow(v, 1.5) * ch;
+        if (bh < 1.5) continue;
+        g.fillRect(i * bw + bw * 0.16, ch - bh, bw * 0.68, bh);
+      }
+    }
+    frame();
+  }
+
+  function ensureVisualizer() {
+    var inner = document.querySelector('.playControls__inner');
+    if (!inner) return;
+    var c = document.getElementById('scn-viz');
+    if (!c) {
+      c = document.createElement('canvas');
+      c.id = 'scn-viz';
+      c.className = 'scn-viz';
+      c.setAttribute('aria-hidden', 'true');
+      inner.insertBefore(c, inner.firstChild);
+    } else if (c.parentNode !== inner) {
+      inner.insertBefore(c, inner.firstChild);
+    }
+    if (isFull()) startViz(); else stopViz();
+  }
+
   /* ============================================================
      PLAYER UI — full-screen mode, sound settings, home link
      ============================================================ */
@@ -283,9 +432,9 @@
         a = document.createElement('a');
         a.id = 'scn-home-link';
         a.href = '/discover';
-        a.title = 'Главная';
+        a.title = t('homeTitle');
         a.className = 'scn-home-link';
-        a.innerHTML = SCN_HOME_ICON + '<span>Главная</span>';
+        a.innerHTML = SCN_HOME_ICON + '<span>' + t('home') + '</span>';
         left.appendChild(a);
       }
     }
@@ -320,15 +469,17 @@
       if (!pc || !pc.classList.contains('m-visible')) return;
       root.classList.add('scn-player-full');
       closeSettings();
+      ensureVisualizer();
     } else {
       root.classList.remove('scn-player-full');
+      stopViz();
     }
   }
 
   function updateFullState() {
-    if (!isFull()) return;
+    if (!isFull()) { stopViz(); return; }
     var pc = document.querySelector('.playControls');
-    if (!pc || !pc.classList.contains('m-visible')) document.documentElement.classList.remove('scn-player-full');
+    if (!pc || !pc.classList.contains('m-visible')) { document.documentElement.classList.remove('scn-player-full'); stopViz(); }
   }
 
   function ensurePlayerUi() {
@@ -336,7 +487,7 @@
     if (!elements) return;
 
     if (!document.getElementById('scn-expand')) {
-      var expand = scnBtn('scn-expand', 'scn-expand', 'Плеер на весь экран', SCN_ICONS.expand);
+      var expand = scnBtn('scn-expand', 'scn-expand', t('expand'), SCN_ICONS.expand);
       expand.addEventListener('click', function (e) {
         e.preventDefault();
         e.stopPropagation();
@@ -346,7 +497,7 @@
     }
 
     if (!document.getElementById('scn-gear')) {
-      var gear = scnBtn('scn-gear', 'scn-gear', 'Эквалайзер и переходы', SCN_ICONS.gear);
+      var gear = scnBtn('scn-gear', 'scn-gear', t('gear'), SCN_ICONS.gear);
       gear.addEventListener('click', function (e) {
         e.preventDefault();
         e.stopPropagation();
@@ -357,7 +508,7 @@
 
     var inner = document.querySelector('.playControls__inner');
     if (inner && !document.getElementById('scn-collapse')) {
-      var collapse = scnBtn('scn-collapse', 'scn-collapse', 'Свернуть плеер', SCN_ICONS.close);
+      var collapse = scnBtn('scn-collapse', 'scn-collapse', t('collapse'), SCN_ICONS.close);
       collapse.addEventListener('click', function (e) {
         e.preventDefault();
         e.stopPropagation();
@@ -365,7 +516,7 @@
       });
       inner.appendChild(collapse);
 
-      var home = scnBtn('scn-home', 'scn-home', 'На главную', SCN_ICONS.home);
+      var home = scnBtn('scn-home', 'scn-home', t('homeTitle'), SCN_ICONS.home);
       home.addEventListener('click', function (e) {
         e.preventDefault();
         e.stopPropagation();
@@ -386,40 +537,40 @@
       if (inp) inp.value = String(audioCfg[band]);
       if (lab) {
         lab.textContent = band === 'crossfade'
-          ? (audioCfg.crossfade > 0 ? audioCfg.crossfade + ' с' : 'выкл')
-          : (audioCfg[band] > 0 ? '+' : '') + audioCfg[band] + ' дБ';
+          ? (audioCfg.crossfade > 0 ? audioCfg.crossfade + t('secSuffix') : t('off'))
+          : (audioCfg[band] > 0 ? '+' : '') + audioCfg[band] + ' ' + t('db');
       }
     });
   }
 
-  function ensureSettings() {
-    if (document.getElementById('scn-settings') || !document.body) return;
-    var wrap = document.createElement('div');
-    wrap.id = 'scn-settings';
-    wrap.className = 'scn-settings';
-    wrap.innerHTML =
-      '<div class="scn-settings__card" role="dialog" aria-modal="true" aria-label="Звук и переходы">' +
-        '<div class="scn-settings__head"><div><b>Звук и переходы</b><span>Эквалайзер и плавная смена трека</span></div>' +
-        '<button type="button" class="scn-settings__x" data-scn-close aria-label="Закрыть">×</button></div>' +
+  function settingsMarkup() {
+    return '<div class="scn-settings__card" role="dialog" aria-modal="true" aria-label="' + t('settingsTitle') + '">' +
+        '<div class="scn-settings__head"><div><b>' + t('settingsTitle') + '</b><span>' + t('settingsSub') + '</span></div>' +
+        '<button type="button" class="scn-settings__x" data-scn-close aria-label="' + t('close') + '">×</button></div>' +
         '<div class="scn-settings__body">' +
-          '<div class="scn-band"><label>Низкие</label><input type="range" min="-12" max="12" step="1" data-band="bass"><b data-val="bass">0 дБ</b></div>' +
-          '<div class="scn-band"><label>Средние</label><input type="range" min="-12" max="12" step="1" data-band="mid"><b data-val="mid">0 дБ</b></div>' +
-          '<div class="scn-band"><label>Высокие</label><input type="range" min="-12" max="12" step="1" data-band="treble"><b data-val="treble">0 дБ</b></div>' +
+          '<div class="scn-band"><label>' + t('low') + '</label><input type="range" min="-12" max="12" step="1" data-band="bass"><b data-val="bass">0 ' + t('db') + '</b></div>' +
+          '<div class="scn-band"><label>' + t('mid') + '</label><input type="range" min="-12" max="12" step="1" data-band="mid"><b data-val="mid">0 ' + t('db') + '</b></div>' +
+          '<div class="scn-band"><label>' + t('high') + '</label><input type="range" min="-12" max="12" step="1" data-band="treble"><b data-val="treble">0 ' + t('db') + '</b></div>' +
           '<div class="scn-presets">' +
-            '<button type="button" data-preset="flat">Плоско</button>' +
-            '<button type="button" data-preset="bass">Басы</button>' +
-            '<button type="button" data-preset="vocal">Вокал</button>' +
-            '<button type="button" data-preset="edm">Электро</button>' +
+            '<button type="button" data-preset="flat">' + t('flat') + '</button>' +
+            '<button type="button" data-preset="bass">' + t('bass') + '</button>' +
+            '<button type="button" data-preset="vocal">' + t('vocal') + '</button>' +
+            '<button type="button" data-preset="edm">' + t('edm') + '</button>' +
           '</div>' +
           '<div class="scn-sep"></div>' +
-          '<div class="scn-band scn-band--fade"><label>Плавный переход</label><input type="range" min="0" max="12" step="1" data-band="crossfade"><b data-val="crossfade">выкл</b></div>' +
-          '<p class="scn-hint">В конце трека звук плавно затухает, а следующий трек появляется с нарастанием. 0 — выключено.</p>' +
+          '<div class="scn-band scn-band--fade"><label>' + t('crossfade') + '</label><input type="range" min="0" max="12" step="1" data-band="crossfade"><b data-val="crossfade">' + t('off') + '</b></div>' +
+          '<p class="scn-hint">' + t('hint') + '</p>' +
+          '<div class="scn-lang"><span>' + t('langLabel') + '</span>' +
+            '<button type="button" data-lang="ru"' + (lang === 'ru' ? ' class="m-on"' : '') + '>RU</button>' +
+            '<button type="button" data-lang="en"' + (lang === 'en' ? ' class="m-on"' : '') + '>EN</button>' +
+          '</div>' +
         '</div>' +
-        '<div class="scn-settings__foot"><button type="button" class="scn-ghost" data-scn-reset>Сбросить</button>' +
-        '<button type="button" class="scn-primary" data-scn-close>Готово</button></div>' +
+        '<div class="scn-settings__foot"><button type="button" class="scn-ghost" data-scn-reset>' + t('reset') + '</button>' +
+        '<button type="button" class="scn-primary" data-scn-close>' + t('done') + '</button></div>' +
       '</div>';
-    document.body.appendChild(wrap);
+  }
 
+  function bindSettings(wrap) {
     wrap.addEventListener('keydown', function (e) { e.stopPropagation(); });
     wrap.addEventListener('click', function (e) {
       if (e.target === wrap) closeSettings();
@@ -474,7 +625,39 @@
       })(presets[p]);
     }
 
+    var langs = wrap.querySelectorAll('[data-lang]');
+    for (var l = 0; l < langs.length; l++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          var next = btn.getAttribute('data-lang');
+          if (next !== 'ru' && next !== 'en') return;
+          if (next !== lang) { lang = next; applyLang(); }
+        });
+      })(langs[l]);
+    }
+
     syncSettings();
+  }
+
+  function ensureSettings() {
+    if (document.getElementById('scn-settings') || !document.body) return;
+    var wrap = document.createElement('div');
+    wrap.id = 'scn-settings';
+    wrap.className = 'scn-settings';
+    wrap.innerHTML = settingsMarkup();
+    document.body.appendChild(wrap);
+    bindSettings(wrap);
+  }
+
+  function rebuildSettings() {
+    var wrap = document.getElementById('scn-settings');
+    var wasOpen = !!(wrap && wrap.classList.contains('m-open'));
+    if (wrap) wrap.parentNode.removeChild(wrap);
+    ensureSettings();
+    if (wasOpen) {
+      var fresh = document.getElementById('scn-settings');
+      if (fresh) fresh.classList.add('m-open');
+    }
   }
 
   function openSettings() {
@@ -626,6 +809,48 @@
 
   function clean(s) { return (s || '').replace(/[|\r\n\t]+/g, ' ').slice(0, 140); }
 
+  /* ============================================================
+     SESSION — remember the last page + scroll between launches.
+     The host writes the URL to a file so the window can open straight
+     on the right page; the scroll offset stays in localStorage.
+     ============================================================ */
+  var SESSION_KEY = 'scn-session-v1';
+  var sessionLastPost = 0;
+  function sessionData() {
+    try { return JSON.parse(localStorage.getItem(SESSION_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function saveSession(force) {
+    var now = Date.now();
+    if (!force && now - sessionLastPost < 900) return;
+    sessionLastPost = now;
+    var s = sessionData();
+    s.url = location.href;
+    s.scroll = s.scroll || {};
+    s.scroll[location.pathname + location.search] = Math.round(window.scrollY || 0);
+    s.at = now;
+    try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch (e) { }
+    post('session|' + clean(location.href) + '|' + Math.round(window.scrollY || 0));
+  }
+  function restoreScroll() {
+    var s = sessionData();
+    var key = location.pathname + location.search;
+    var y = s.scroll && s.scroll[key];
+    if (!y || y < 40) return;
+    var tries = 0;
+    function attempt() {
+      if (!document.body) return;
+      var max = Math.max(0, (document.documentElement.scrollHeight || 0) - window.innerHeight);
+      if (max < y - 5 && tries < 24) { tries++; setTimeout(attempt, 200); return; }
+      try { window.scrollTo(0, Math.min(y, max)); } catch (e) { }
+      if (tries < 8) { tries++; setTimeout(attempt, 320); }
+    }
+    setTimeout(attempt, 300);
+  }
+  window.addEventListener('scroll', function () { saveSession(false); }, { passive: true });
+  window.addEventListener('pagehide', function () { saveSession(true); });
+  window.addEventListener('beforeunload', function () { saveSession(true); });
+  window.addEventListener('load', restoreScroll);
+
   /* ---------- scheduling / self healing ---------- */
   var pending = false;
   function schedule() {
@@ -645,6 +870,7 @@
     observer.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'src', 'aria-valuenow'] });
   }
 
+  var lastHref = '';
   function tick() {
     if (!document.body) return;
     try {
@@ -654,13 +880,26 @@
       ensureLayers();
       ensureHeaderHome();
       ensurePlayerUi();
+      ensureVisualizer();
       updateFullState();
       updateState();
+      if (location.href !== lastHref) {
+        var first = !lastHref;
+        lastHref = location.href;
+        saveSession(true);
+        if (!first) restoreScroll();
+      }
     } catch (e) { }
   }
 
+  applyLang();
   tick();
+  restoreScroll();
   setInterval(tick, 800);
+  // the transition needs a finer clock than the 800 ms UI tick
+  setInterval(function () {
+    if (audio.chain && audioCfg.crossfade > 0) { try { tickAudio(isPlaying()); } catch (e) { } }
+  }, 180);
   window.addEventListener('popstate', schedule);
   window.addEventListener('hashchange', schedule);
   document.addEventListener('visibilitychange', schedule);
