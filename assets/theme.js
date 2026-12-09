@@ -1,13 +1,4 @@
 /* SoundCloud Neon — runtime injection (self-healing, runs on every document) */
-(function ensureHls() {
-  if (window.Hls) return;
-  var s = document.createElement('script');
-  // если файл лежит локально в assets/ — укажи путь, который реально доступен из WebView2:
-  s.src = 'assets/hls.js';
-  // если не хочешь возиться с путями — CDN:
-  // s.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js';
-  document.head.appendChild(s);
-})();
 (function () {
   'use strict';
 
@@ -74,12 +65,14 @@
      learn which track the player itself is going to pick next.
      ============================================================ */
   var netLog = [];
+  var netTime = [];
   function logNet(url) {
     try {
       var s = String(url || '');
       if (s.indexOf('api-v2.soundcloud.com') < 0) return;
-      if (netLog.length > 160) netLog.shift();
+      if (netLog.length > 160) { netLog.shift(); netTime.shift(); }
       netLog.push(s);
+      netTime.push(Date.now());
     } catch (e) { }
   }
   try {
@@ -104,6 +97,7 @@
     }
   } catch (e) { }
   window.__SCN_NET__ = netLog;
+  window.__SCN_NET_T__ = netTime;
   window.__SCN_NATIVE_ELS__ = nativeEls;   // <-- ДОБАВИТЬ
   /* ============================================================
      LANGUAGE — Russian by default, English optional. Only our own
@@ -118,8 +112,14 @@
       home: 'Главная', homeTitle: 'На главную',
       expand: 'Плеер на весь экран', collapse: 'Свернуть плеер',
       gear: 'Эквалайзер и переходы',
-      settingsTitle: 'Звук и переходы',
-      settingsSub: 'Эквалайзер и плавная смена трека',
+      settingsTitle: 'Настройки',
+      settingsSub: 'звук, переходы и оформление',
+      tabAudio: 'Звук', tabLook: 'Оформление',
+      lookBg: 'Фон', lookBgSub: 'своя фотография за интерфейсом',
+      lookNoPhoto: 'Выбери изображение — оно станет фоном приложения',
+      lookPick: 'Выбрать фото', lookClear: 'Убрать',
+      lookBlur: 'Размытие', lookDim: 'Затемнение',
+      lookScheme: 'Цветовая схема', lookSchemeSub: 'акценты и фон интерфейса',
       low: 'Низкие', mid: 'Средние', high: 'Высокие',
       flat: 'Плоско', bass: 'Басы', vocal: 'Вокал', edm: 'Электро',
       eqTitle: 'Эквалайзер', eqSub: 'живая амплитудно-частотная кривая',
@@ -145,8 +145,14 @@
       home: 'Home', homeTitle: 'Go home',
       expand: 'Full-screen player', collapse: 'Collapse player',
       gear: 'Equalizer & transitions',
-      settingsTitle: 'Sound & transitions',
-      settingsSub: 'Equalizer and smooth track change',
+      settingsTitle: 'Settings',
+      settingsSub: 'sound, transitions and appearance',
+      tabAudio: 'Sound', tabLook: 'Appearance',
+      lookBg: 'Background', lookBgSub: 'your own photo behind the interface',
+      lookNoPhoto: 'Pick an image — it will become the app background',
+      lookPick: 'Choose photo', lookClear: 'Remove',
+      lookBlur: 'Blur', lookDim: 'Darken',
+      lookScheme: 'Colour scheme', lookSchemeSub: 'accents and interface background',
       low: 'Bass', mid: 'Mid', high: 'Treble',
       flat: 'Flat', bass: 'Bass', vocal: 'Vocal', edm: 'EDM',
       eqTitle: 'Equalizer', eqSub: 'live frequency response',
@@ -170,6 +176,172 @@
     }
   };
   function t(key) { return (STR[lang] && STR[lang][key]) || STR.ru[key] || key; }
+
+  /* ============================================================
+     LOOK — user background photo, blur/dim and alternative colour
+     schemes. Everything is applied through the same CSS variables
+     the theme already uses, so the whole UI follows the palette.
+     ============================================================ */
+  var LOOK_KEY = 'scn-look-v1';
+  var SCHEMES = {
+    neon:     { name: 'Neon',     a1: '#ff2d95', a2: '#8b3dff', c1: '#a04bff', c2: '#5ee7ff', bg: '#05030a', bg2: '#0a0614', surface: '#0c0818', surface2: '#191026', text: '#f3efff', muted: '#a79dc6', link: '#ff7fc6', line: '170, 130, 255' },
+    midnight: { name: 'Midnight', a1: '#4f8cff', a2: '#2a3bff', c1: '#6b5bff', c2: '#54e0ff', bg: '#04060f', bg2: '#070b1c', surface: '#0b1024', surface2: '#131a36', text: '#eef3ff', muted: '#9aa6c8', link: '#8fbcff', line: '110, 140, 255' },
+    ocean:    { name: 'Ocean',    a1: '#00c2b8', a2: '#0a7cff', c1: '#15b7c9', c2: '#6cf0d0', bg: '#03100f', bg2: '#061a1b', surface: '#08201f', surface2: '#0e2c2b', text: '#eafcf8', muted: '#8fbab3', link: '#7ff0dc', line: '90, 200, 190' },
+    sunset:   { name: 'Sunset',   a1: '#ff6a3d', a2: '#d61f7a', c1: '#ff9a3d', c2: '#ffd166', bg: '#0f0604', bg2: '#1a0a0a', surface: '#21100d', surface2: '#2e1812', text: '#fff1e8', muted: '#c9a596', link: '#ffb08a', line: '255, 138, 106' },
+    emerald:  { name: 'Emerald',  a1: '#31d97b', a2: '#0e9f6e', c1: '#2bd4a0', c2: '#a6ff9c', bg: '#030d08', bg2: '#06160d', surface: '#0a1e13', surface2: '#112a1b', text: '#ecfff3', muted: '#93b8a2', link: '#7bf0b0', line: '106, 217, 160' },
+    candy:    { name: 'Candy',    a1: '#ff5fb0', a2: '#8a5bff', c1: '#ff7ae0', c2: '#7bd6ff', bg: '#0b0611', bg2: '#140a1e', surface: '#1b0f28', surface2: '#271638', text: '#fff0fb', muted: '#bfa6c9', link: '#ffa6d8', line: '209, 154, 255' },
+    mono:     { name: 'Mono',     a1: '#e6e6e6', a2: '#8a8a8a', c1: '#bdbdbd', c2: '#ffffff', bg: '#070707', bg2: '#0d0d0d', surface: '#141414', surface2: '#1d1d1d', text: '#f5f5f5', muted: '#a8a8a8', link: '#dcdcdc', line: '154, 154, 154' },
+    amber:    { name: 'Amber',    a1: '#ffb020', a2: '#ff6a00', c1: '#ffc85a', c2: '#ffe08a', bg: '#0d0803', bg2: '#171006', surface: '#20170a', surface2: '#2c2010', text: '#fff7e8', muted: '#c7b394', link: '#ffd08a', line: '224, 176, 96' },
+    rose:     { name: 'Rose',     a1: '#f43f5e', a2: '#c026d3', c1: '#fb7185', c2: '#f9a8d4', bg: '#0d040a', bg2: '#170812', surface: '#210b19', surface2: '#2d1022', text: '#fff0f6', muted: '#c9a0b6', link: '#ff9ac0', line: '224, 122, 154' }
+  };
+  var SCHEME_ORDER = ['neon', 'midnight', 'ocean', 'sunset', 'emerald', 'candy', 'mono', 'amber', 'rose'];
+
+  function rgbOf(hex) {
+    var h = String(hex || '').replace('#', '');
+    if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
+    var n = parseInt(h, 16);
+    if (!isFinite(n)) return '255, 255, 255';
+    return ((n >> 16) & 255) + ', ' + ((n >> 8) & 255) + ', ' + (n & 255);
+  }
+
+  function loadLook() {
+    var d = { scheme: 'neon', photo: '', blur: 18, dim: 55 };
+    try {
+      var raw = localStorage.getItem(LOOK_KEY);
+      if (raw) {
+        var o = JSON.parse(raw) || {};
+        if (o.scheme && SCHEMES[o.scheme]) d.scheme = o.scheme;
+        if (typeof o.photo === 'string' && o.photo.indexOf('data:image/') === 0) d.photo = o.photo;
+        var b = Number(o.blur); if (isFinite(b)) d.blur = Math.max(0, Math.min(40, b));
+        var m = Number(o.dim); if (isFinite(m)) d.dim = Math.max(0, Math.min(85, m));
+      }
+    } catch (e) { }
+    return d;
+  }
+  var lookCfg = loadLook();
+  var lookBooted = false;
+
+  function saveLook() { try { localStorage.setItem(LOOK_KEY, JSON.stringify(lookCfg)); } catch (e) { } }
+
+  function applyLook() {
+    var s = SCHEMES[lookCfg.scheme] || SCHEMES.neon;
+    var root = document.documentElement;
+    function set(k, v) { try { root.style.setProperty(k, v); } catch (e) { } }
+
+    set('--scn-pink', s.a1);
+    set('--scn-pink-rgb', rgbOf(s.a1));
+    set('--scn-grad-a', s.a1);
+    set('--scn-grad-a-rgb', rgbOf(s.a1));
+    set('--scn-grad-b', s.a2);
+    set('--scn-grad-b-rgb', rgbOf(s.a2));
+    set('--scn-violet', s.c1);
+    set('--scn-violet-rgb', rgbOf(s.c1));
+    set('--scn-cyan', s.c2);
+    set('--scn-cyan-rgb', rgbOf(s.c2));
+    set('--scn-bg', s.bg);
+    set('--scn-bg-2', s.bg2);
+    set('--scn-surface', s.surface);
+    set('--scn-surface-2', s.surface2);
+    set('--scn-surface-2-rgb', rgbOf(s.surface2));
+    set('--scn-text', s.text);
+    set('--scn-muted', s.muted);
+    set('--scn-link', s.link);
+    set('--scn-link-rgb', rgbOf(s.link));
+    set('--scn-line-rgb', s.line);
+    set('--scn-line', 'rgba(' + s.line + ', 0.16)');
+    set('--scn-panel', 'rgba(' + rgbOf(s.surface) + ', 0.66)');
+    set('--scn-grad', 'linear-gradient(100deg, ' + s.a1 + ', ' + s.c1 + ' 55%, ' + s.c2 + ')');
+    set('--scn-grad-btn', 'linear-gradient(135deg, ' + s.a1 + ', ' + s.a2 + ')');
+    set('--scn-photo-blur', lookCfg.blur + 'px');
+    set('--scn-photo-dim', (lookCfg.dim / 100).toFixed(2));
+
+    try { root.classList.toggle('scn-has-photo', !!lookCfg.photo); } catch (e) { }
+
+    var ub = document.getElementById('scn-userbg');
+    if (!ub && document.body) {
+      ub = document.createElement('div');
+      ub.id = 'scn-userbg';
+      ub.innerHTML = '<i></i><b></b>';
+      document.body.insertBefore(ub, document.body.firstChild);
+    }
+    if (ub) {
+      var img = ub.querySelector('i');
+      if (img) img.style.backgroundImage = lookCfg.photo ? 'url("' + lookCfg.photo + '")' : 'none';
+    }
+    postBar();
+  }
+
+  /* Diagnostics / probe hooks. */
+  window.__SCN_LOOK__ = lookCfg;
+  window.__SCN_APPLY_LOOK__ = function () { saveLook(); applyLook(); syncLook(); };
+
+  /* Keep the native title bar in step with the selected palette and photo. */
+  function postBar() {
+    try {
+      if (!(window.chrome && chrome.webview && chrome.webview.postMessage)) return;
+      var s = SCHEMES[lookCfg.scheme] || SCHEMES.neon;
+      chrome.webview.postMessage('scnbar|' + JSON.stringify({
+        scheme: lookCfg.scheme, bg: s.bg, text: s.text, muted: s.muted,
+        a1: s.a1, a2: s.a2, c1: s.c1,
+        blur: lookCfg.blur, dim: lookCfg.dim,
+        photo: lookCfg.photo || ''
+      }));
+    } catch (e) { }
+  }
+
+  function readLookPhoto(file) {
+    if (!file) return;
+    try {
+      var fr = new FileReader();
+      fr.onload = function () {
+        var img = new Image();
+        img.onload = function () {
+          var max = 1100;
+          var w = img.width || 1, h = img.height || 1;
+          var k = Math.min(1, max / Math.max(w, h));
+          var c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(w * k));
+          c.height = Math.max(1, Math.round(h * k));
+          var g = c.getContext('2d');
+          if (g) g.drawImage(img, 0, 0, c.width, c.height);
+          var url = '';
+          try { url = c.toDataURL('image/jpeg', 0.78); } catch (e) { url = String(fr.result || ''); }
+          if (url) { lookCfg.photo = url; saveLook(); applyLook(); syncLook(); }
+        };
+        img.src = String(fr.result || '');
+      };
+      fr.readAsDataURL(file);
+    } catch (e) { }
+  }
+
+  function syncLook() {
+    var wrap = document.getElementById('scn-settings');
+    if (!wrap) return;
+    var pv = document.getElementById('scn-look-preview');
+    if (pv) {
+      pv.style.backgroundImage = lookCfg.photo ? 'url("' + lookCfg.photo + '")' : '';
+      var empty = pv.querySelector('.scn-photo__empty');
+      if (lookCfg.photo && empty) pv.removeChild(empty);
+      if (!lookCfg.photo && !empty) {
+        empty = document.createElement('span');
+        empty.className = 'scn-photo__empty';
+        empty.textContent = t('lookNoPhoto');
+        pv.appendChild(empty);
+      }
+    }
+    var fields = ['blur', 'dim'];
+    for (var f = 0; f < fields.length; f++) {
+      var k = fields[f];
+      var inp = wrap.querySelector('input[data-look="' + k + '"]');
+      var val = wrap.querySelector('[data-lookval="' + k + '"]');
+      if (inp) inp.value = String(lookCfg[k]);
+      if (val) val.textContent = lookCfg[k] + (k === 'blur' ? ' px' : ' %');
+    }
+    var chips = wrap.querySelectorAll('[data-scheme]');
+    for (var i = 0; i < chips.length; i++) {
+      chips[i].classList.toggle('m-on', chips[i].getAttribute('data-scheme') === lookCfg.scheme);
+    }
+  }
 
   function applyLang() {
     try { localStorage.setItem(LANG_KEY, lang); } catch (e) { }
@@ -316,315 +488,6 @@
 // DUAL DECK CROSSFADE v2 — агрессивный mute нативного плеера,
 // корректный порядок play→ramp, предзагрузка деков.
 // ============================================================
-const DUAL_DECK = (function () {
-  let ctx = null;
-  let deckA = null, deckB = null;
-  let activeDeck = 'A';
-  let crossfadeSec = 6;
-  let crossfadeTimer = null;
-  let clientId = null;
-  let muteGuardInstalled = false;
-  let running = false; 
-
-function getAudioContext() {
-  if (ctx) return ctx;
-  // Переиспользуем ctx SoundCloud, чтобы EQ, анализатор и лимитер применялись к декам
-  if (window.__SCN_AUDIO__ && window.__SCN_AUDIO__.ctx) {
-    ctx = window.__SCN_AUDIO__.ctx;
-  } else {
-    ctx = new (window.AudioContext || window.webkitAudioContext)();
-  }
-  const resume = () => { if (ctx.state === 'suspended') ctx.resume().catch(() => {}); };
-  document.addEventListener('click', resume, { passive: true });
-  document.addEventListener('keydown', resume, { passive: true });
-  return ctx;
-}
-
-  // ---------- MUTE GUARD ----------
-  function isOurElement(el) {
-    return !!(el && el.dataset && el.dataset.dualdeck === '1');
-  }
-
-  function sweepMute() {
-    try {
-      document.querySelectorAll('audio, video').forEach(el => {
-        if (isOurElement(el)) return;
-        try {
-          if (!el.muted) el.muted = true;
-          if (el.volume !== 0) el.volume = 0;
-        } catch (e) {}
-      });
-    } catch (e) {}
-  }
-
-  function installMuteGuard() {
-    if (muteGuardInstalled) return;
-    muteGuardInstalled = true;
-
-    // 1) Перехватываем play() — гасим любой не наш медиаэлемент ДО старта
-    const origPlay = HTMLMediaElement.prototype.play;
-    HTMLMediaElement.prototype.play = function () {
-      if (!isOurElement(this)) {
-        try { this.muted = true; this.volume = 0; } catch (e) {}
-      }
-      return origPlay.apply(this, arguments);
-    };
-
-    // 2) MutationObserver — гасим только что добавленные элементы
-    try {
-      const obs = new MutationObserver(muts => {
-        for (const m of muts) {
-          for (const node of m.addedNodes) {
-            if (!node) continue;
-            if (node.nodeName === 'AUDIO' || node.nodeName === 'VIDEO') {
-              if (!isOurElement(node)) { try { node.muted = true; node.volume = 0; } catch (e) {} }
-            } else if (node.querySelectorAll) {
-              node.querySelectorAll('audio, video').forEach(el => {
-                if (!isOurElement(el)) { try { el.muted = true; el.volume = 0; } catch (e) {} }
-              });
-            }
-          }
-        }
-      });
-      obs.observe(document.documentElement, { childList: true, subtree: true });
-    } catch (e) {}
-
-    // 3) Периодическая зачистка (SoundCloud иногда сбрасывает muted)
-    setInterval(sweepMute, 300);
-
-    sweepMute();
-  }
-  // ---------- /MUTE GUARD ----------
-
-  function getClientId() {
-    if (clientId) return clientId;
-    try {
-      const h = window.__sc_hydration;
-      if (h) for (const it of h) if (it && it.hydratable === 'apiClient' && it.data && it.data.id) { clientId = it.data.id; return clientId; }
-    } catch (e) {}
-    try {
-      for (const s of document.querySelectorAll('script[src]')) {
-        const m = s.src.match(/client_id=([a-zA-Z0-9]+)/);
-        if (m) { clientId = m[1]; return clientId; }
-      }
-    } catch (e) {}
-    try {
-      for (const e of performance.getEntriesByType('resource')) {
-        const m = e.name.match(/client_id=([a-zA-Z0-9]+)/);
-        if (m) { clientId = m[1]; return clientId; }
-      }
-    } catch (e) {}
-    return null;
-  }
-
-  function getCurrentTrackId() {
-    try {
-      const h = window.__sc_hydration;
-      if (h) for (const it of h) if (it && it.hydratable === 'sound' && it.data && it.data.id) return it.data.id;
-    } catch (e) {}
-    return null;
-  }
-
-  async function getHlsUrl(trackId) {
-    const cid = getClientId();
-    if (!cid) throw new Error('client_id не найден');
-    const url = 'https://api-v2.soundcloud.com/tracks/' + encodeURIComponent(trackId) + '/stream/hls?client_id=' + cid;
-    const res = await fetch(url, { credentials: 'include' });
-    if (!res.ok) throw new Error('stream/hls ' + res.status);
-    const data = await res.json();
-    if (!data.url) throw new Error('нет HLS url');
-    return data.url;
-  }
-
-  async function getNextTrackId(trackId) {
-    const cid = getClientId();
-    if (!cid) return null;
-    const url = 'https://api-v2.soundcloud.com/tracks/' + encodeURIComponent(trackId) + '/related?client_id=' + cid + '&limit=10';
-    const res = await fetch(url, { credentials: 'include' });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const pool = (data.collection || []).filter(t => t && t.streamable && t.policy !== 'BLOCK');
-    return pool.length ? pool[0].id : null;
-  }
-
-  function hardSetGain(gainNode, value) {
-    const now = ctx.currentTime;
-    if (gainNode.gain.cancelAndHoldAtTime) gainNode.gain.cancelAndHoldAtTime(now);
-    else gainNode.gain.cancelScheduledValues(now);
-    gainNode.gain.setValueAtTime(value, now);
-  }
-
-  function rampGain(gainNode, target, seconds) {
-    const now = ctx.currentTime;
-    if (gainNode.gain.cancelAndHoldAtTime) gainNode.gain.cancelAndHoldAtTime(now);
-    else gainNode.gain.cancelScheduledValues(now);
-    gainNode.gain.setValueAtTime(gainNode.gain.value, now);
-    gainNode.gain.linearRampToValueAtTime(target, now + seconds);
-  }
-
-  async function makeDeck(name) {
-    const audio = new Audio();
-    audio.dataset.dualdeck = '1';     // помечаем ДО play() — mute guard не тронет
-      try {
-    const arr = window.__SCN_NATIVE_ELS__;
-    if (Array.isArray(arr)) {
-      const i = arr.indexOf(audio);
-      if (i >= 0) arr.splice(i, 1);
-    }
-  } catch (e) {}
-  audio.crossOrigin = 'anonymous';
-    audio.preload = 'auto';
-    const gain = ctx.createGain();
-    gain.gain.value = 0;
-    const srcNode = ctx.createMediaElementSource(audio);
-    srcNode.connect(gain).connect(ctx.destination);
-    return { name, audio, gain, srcNode, hls: null, trackId: null };
-  }
-
-  async function loadIntoDeck(deck, trackId) {
-    if (deck.hls) { try { deck.hls.destroy(); } catch (e) {} deck.hls = null; }
-    deck.trackId = trackId;
-    hardSetGain(deck.gain, 0);
-
-    const hlsUrl = await getHlsUrl(trackId);
-
-    if (window.Hls && window.Hls.isSupported()) {
-      const hls = new window.Hls({ enableWorker: true, lowLatencyMode: false });
-      hls.loadSource(hlsUrl);
-      hls.attachMedia(deck.audio);
-      deck.hls = hls;
-      await new Promise((resolve, reject) => {
-        const onParsed = () => { hls.off(window.Hls.Events.MANIFEST_PARSED, onParsed); resolve(); };
-        hls.on(window.Hls.Events.MANIFEST_PARSED, onParsed);
-        hls.on(window.Hls.Events.ERROR, (_e, d) => { if (d && d.fatal) reject(new Error('HLS fatal: ' + d.type)); });
-      });
-    } else {
-      deck.audio.src = hlsUrl;
-      await new Promise(r => deck.audio.addEventListener('loadedmetadata', r, { once: true }));
-    }
-
-    // Ждём готовности к воспроизведению, чтобы play() во время кроссфейда
-    // резолвился мгновенно (иначе рамп уедет вперёд, и B стартует громко).
-    if (deck.audio.readyState < 3) {
-      await new Promise(resolve => {
-        let done = false;
-        const finish = () => { if (done) return; done = true; deck.audio.removeEventListener('canplay', finish); resolve(); };
-        deck.audio.addEventListener('canplay', finish);
-        setTimeout(finish, 8000);
-      });
-    }
-  }
-
-  function armCrossfade(from, to) {
-    if (crossfadeTimer) { clearTimeout(crossfadeTimer); crossfadeTimer = null; }
-    const tick = () => {
-      if (!from.audio.duration || !isFinite(from.audio.duration)) {
-        crossfadeTimer = setTimeout(tick, 250); return;
-      }
-      const remain = from.audio.duration - from.audio.currentTime;
-      if (remain <= crossfadeSec + 0.15) {
-        crossfadeTimer = null;
-        startCrossfade(from, to);
-      } else {
-        crossfadeTimer = setTimeout(tick, 150);
-      }
-    };
-    tick();
-  }
-
-  async function startCrossfade(from, to) {
-    try {
-      if (ctx.state === 'suspended') await ctx.resume();
-
-      // ВАЖНО: сначала play, затем рампы. Иначе рамп успевает доехать
-      // до 1, пока play() ещё ждёт буферизации.
-      await to.audio.play();
-
-      hardSetGain(to.gain, 0);            // гарантированно 0 в момент старта
-      rampGain(from, 0, crossfadeSec);
-      rampGain(to, 1, crossfadeSec);
-
-      setTimeout(() => {
-        try { from.audio.pause(); } catch (e) {}
-        try { from.audio.currentTime = 0; } catch (e) {}
-        hardSetGain(from.gain, 0);
-        hardSetGain(to.gain, 1);
-        activeDeck = (activeDeck === 'A') ? 'B' : 'A';
-        console.log('[DualDeck] active =', activeDeck, 'track =', to.trackId);
-        prepareNextCrossfade().catch(e => console.warn('[DualDeck] prep failed', e));
-      }, crossfadeSec * 1000 + 150);
-    } catch (e) {
-      console.error('[DualDeck] crossfade error', e);
-    }
-  }
-
-  async function prepareNextCrossfade() {
-    const active = activeDeck === 'A' ? deckA : deckB;
-    const idle   = activeDeck === 'A' ? deckB : deckA;
-    if (!active.trackId) return;
-    const nextId = await getNextTrackId(active.trackId);
-    if (!nextId) { console.warn('[DualDeck] нет следующего трека'); return; }
-    await loadIntoDeck(idle, nextId);
-    armCrossfade(active, idle);
-  }
-
-  async function start() {
-    if (running) { console.warn('[DualDeck] already running'); return; }
-      crossfadeSec = Math.max(2, Math.min(
-    audioCfg.fadeOut || 6,
-    audioCfg.fadeIn || 6
-  ));
-  running = true;   
-    window.__SCN_DUAL_DECK_ACTIVE__ = true;   // <-- ДОБАВИТЬ в начале
-    getAudioContext();
-    if (ctx.state === 'suspended') await ctx.resume();
-    if (!window.Hls) throw new Error('hls.js не загружен');
-
-    installMuteGuard();           // <-- ДО создания деков
-
-    deckA = await makeDeck('A');
-    deckB = await makeDeck('B');
-
-    const curId = getCurrentTrackId();
-    if (!curId) throw new Error('не удалось определить ID текущего трека');
-    await loadIntoDeck(deckA, curId);
-
-    sweepMute();                  // ещё одна зачистка на всякий случай
-    hardSetGain(deckA.gain, 1);
-    await deckA.audio.play();
-    activeDeck = 'A';
-    await prepareNextCrossfade();
-    console.log('[DualDeck] started on track', curId);
-  }
-
-  function setCrossfadeSeconds(s) { crossfadeSec = Math.max(0.5, Number(s) || 6); }
-
-  function stop() {
-    running = false;
-    window.__SCN_DUAL_DECK_ACTIVE__ = false;  // <-- ДОБАВИТЬ в начале
-    if (crossfadeTimer) { clearTimeout(crossfadeTimer); crossfadeTimer = null; }
-    [deckA, deckB].forEach(d => { try { d && d.audio.pause(); } catch (e) {} });
-    // Возвращаем звук нативному плееру
-    try {
-      document.querySelectorAll('audio, video').forEach(el => {
-        if (isOurElement(el)) return;
-        try { el.muted = false; } catch (e) {}
-      });
-    } catch (e) {}
-  }
-
-  return {
-    start, stop, setCrossfadeSeconds,
-    _debug: () => ({
-      running,
-      activeDeck,
-      clientId: getClientId(),
-      deckA: deckA && { trackId: deckA.trackId, gain: deckA.gain.gain.value, t: deckA.audio.currentTime, d: deckA.audio.duration, paused: deckA.audio.paused },
-      deckB: deckB && { trackId: deckB.trackId, gain: deckB.gain.gain.value, t: deckB.audio.currentTime, d: deckB.audio.duration, paused: deckB.audio.paused },
-      crossfadeSec,
-    }),
-  };
-})();
   function applyEq() {
     var c = audio.chain, ctx = audio.ctx;
     if (!c || !ctx) return;
@@ -654,8 +517,10 @@ function getAudioContext() {
     } catch (e) { }
   }
 
-  /* Equal-power (cosine) fade used for the end-of-track transition. A linear
-     ramp sounds like a dip in the middle; this keeps perceived loudness steady. */
+  /* True equal-power fade: a falling gain follows cos(pi*x/2) and a rising one
+     follows sin(pi*x/2). Their squares sum to 1, so two tracks summed on the
+     bus keep constant perceived loudness instead of dipping ~3 dB in the middle
+     the way a linear (or half-cosine) ramp does. */
   function fadeMaster(value, seconds) {
     var c = audio.chain, ctx = audio.ctx, node = gainNode();
     if (!c || !ctx || !node) return;
@@ -665,10 +530,11 @@ function getAudioContext() {
       var target = Math.max(0.0001, Math.min(1, value));
       g.cancelScheduledValues(t);
       if (seconds <= 0) { g.setValueAtTime(target, t); return; }
-      var n = 64, curve = new Float32Array(n);
+      var rising = target > from;
+      var n = 72, curve = new Float32Array(n);
       for (var i = 0; i < n; i++) {
         var x = i / (n - 1);
-        var s = (1 - Math.cos(Math.PI * x)) / 2;
+        var s = rising ? Math.sin(Math.PI * x / 2) : 1 - Math.cos(Math.PI * x / 2);
         curve[i] = Math.max(0.0001, from + (target - from) * s);
       }
       try { g.setValueCurveAtTime(curve, t, seconds); }
@@ -685,7 +551,9 @@ function getAudioContext() {
     deck: null, hls: null, src: null, gain: null,
     next: null, forHref: '', ready: false, loading: false,
     active: false, phase: '', startedAt: 0, lastSeek: 0, overlap: 0,
-    clientId: '', error: '', lastKey: ''
+    clientId: '', error: '', lastKey: '',
+    holdUntil: 0, tries: 0, tryFor: '', stopToken: 0, anon: '', curId: 0,
+    since: Date.now()
   };
 
   function scnCurrentHref() {
@@ -814,10 +682,11 @@ function getAudioContext() {
       var target = Math.max(0.0001, Math.min(1, value));
       g.cancelScheduledValues(t);
       if (seconds <= 0) { g.setValueAtTime(target, t); return; }
-      var n = 48, curve = new Float32Array(n);
+      var rising = target > from;
+      var n = 72, curve = new Float32Array(n);
       for (var i = 0; i < n; i++) {
         var x = i / (n - 1);
-        var s = (1 - Math.cos(Math.PI * x)) / 2;
+        var s = rising ? Math.sin(Math.PI * x / 2) : 1 - Math.cos(Math.PI * x / 2);
         curve[i] = Math.max(0.0001, from + (target - from) * s);
       }
       try { g.setValueCurveAtTime(curve, t, seconds); }
@@ -849,11 +718,70 @@ function getAudioContext() {
     } catch (e) { xf.error = 'hls-load'; return false; }
   }
 
+  /* The player preloads the track it is actually going to play next. Its own
+     stream request is a much better oracle than /related, which depends on the
+     session and does not follow "next up" queues. */
+  function scnPlayerNextFromNet() {
+    var now = Date.now();
+    for (var i = netLog.length - 1; i >= 0; i--) {
+      var u = netLog[i] || '';
+      var m = /media\/soundcloud:tracks:(\d+)\//.exec(u);
+      if (!m) continue;
+      var id = Number(m[1]);
+      if (!id || id === xf.curId) continue;
+      if (xf.next && id === xf.next.id) continue;
+      var t = netTime[i] || 0;
+      if (t < (xf.since || 0)) continue;
+      if (now - t > 90000) return 0;
+      return id;
+    }
+    return 0;
+  }
+
+  function scnPrepareById(id) {
+    if (!audioCfg.xfade || !id) return;
+    var href = scnCurrentHref();
+    xf.forHref = href;
+    xf.tryFor = href;
+    xf.next = { id: id, permalink: '', title: '', artist: '' };
+    xf.ready = false;
+    xf.loading = true;
+    xf.error = '';
+    scnApi('/tracks/' + id)
+      .then(function (t) {
+        if (!t || !t.id) throw new Error('no-track');
+        xf.next = {
+          id: t.id,
+          permalink: t.permalink_url || '',
+          title: t.title || '',
+          artist: (t.user && t.user.username) || ''
+        };
+        return scnStreamUrl(t);
+      })
+      .then(function (url) {
+        if (!url || (xf.next && xf.next.id !== id)) return;
+        scnHlsLoad(url);
+      })
+      .then(null, function (e) {
+        xf.error = String((e && e.message) || e);
+        if (xf.next && xf.next.id === id) {
+          xf.next = null;
+          xf.ready = false;
+          xf.forHref = '';
+        }
+      })
+      .then(function () { xf.loading = false; });
+  }
+
   /* Resolve the track that SoundCloud itself will play next and buffer it. */
   function scnPrepareNext() {
     if (!audioCfg.xfade || audioCfg.fadeIn <= 0 || audioCfg.fadeOut <= 0) return;
+    // wait a beat after a track change: the player fires its own /related call
+    // first, and we want to reuse that exact URL so we buffer the same track
+    if (xf.holdUntil && Date.now() < xf.holdUntil) return;
     var href = scnCurrentHref();
     if (!href || xf.forHref === href) return;
+    if (xf.tryFor !== href) { xf.tryFor = href; xf.tries = 0; }
     xf.forHref = href;
     xf.next = null;
     xf.ready = false;
@@ -866,7 +794,13 @@ function getAudioContext() {
         return scnRelated(cur.id);
       })
       .then(function (r) {
-        var nx = r && r.collection && r.collection[0];
+        var nx = null;
+        var list = (r && r.collection) || [];
+        for (var i = 0; i < list.length; i++) {
+          var c = list[i];
+          if (!c || c.streamable === false) continue;
+          nx = c; break;
+        }
         if (!nx) throw new Error('no-next');
         xf.next = {
           id: nx.id,
@@ -880,7 +814,16 @@ function getAudioContext() {
         if (!url || xf.forHref !== href) return;
         scnHlsLoad(url);
       })
-      .then(null, function (e) { xf.error = String((e && e.message) || e); })
+      .then(null, function (e) {
+        xf.error = String((e && e.message) || e);
+        // the player's related call may simply not have landed yet — retry
+        if (xf.forHref === href && (xf.tries = (xf.tries || 0) + 1) <= 3) {
+          xf.holdUntil = Date.now() + 1200;
+          xf.forHref = '';
+          xf.next = null;
+          xf.ready = false;
+        }
+      })
       .then(function () { xf.loading = false; });
   }
 
@@ -900,6 +843,8 @@ function getAudioContext() {
     if (!xf.gain) return false;
     var D = Math.min(audioCfg.fadeOut, audioCfg.fadeIn);
     if (D <= 0) return false;
+    var dur = Math.max(0.35, Math.min(D, remain - 0.1));
+    xf.stopToken++;
     try {
       deck.pause();
       deck.currentTime = 0;
@@ -908,13 +853,15 @@ function getAudioContext() {
     var pr = null;
     try { pr = deck.play(); } catch (e) { pr = null; }
     if (pr && pr['catch']) pr['catch'](function () { xf.error = 'play-blocked'; });
-    fadeDeck(1, D);
-    fadeMaster(0.0001, Math.max(0.35, Math.min(D, remain - 0.1)));
+    // both sides run the same equal-power curve for the same duration, so the
+    // summed loudness stays flat while the two tracks hand over to each other
+    fadeDeck(1, dur);
+    fadeMaster(0.0001, dur);
     xf.active = true;
     xf.phase = 'in';
     xf.startedAt = Date.now();
     xf.lastSeek = 0;
-    xf.overlap = D;
+    xf.overlap = dur;
     audio.inXFade = true;
     xf.lastKey = key || '';
     return true;
@@ -925,8 +872,14 @@ function getAudioContext() {
   }
 
   function scnStopDeck() {
-    try { if (xf.deck) xf.deck.pause(); } catch (e) { }
-    fadeDeck(0.0001, 0);
+    var d = xf.deck;
+    if (!d) return;
+    var token = ++xf.stopToken;
+    fadeDeck(0.0001, 0.16);
+    setTimeout(function () {
+      if (xf.stopToken !== token) return;   // a new crossfade already grabbed it
+      try { d.pause(); d.currentTime = 0; } catch (e) { }
+    }, 190);
   }
 
   function scnHandoffTick() {
@@ -978,6 +931,8 @@ function getAudioContext() {
     audio.inXFade = false;
     fadeMaster(1, 0.08);
     xf.forHref = '';
+    xf.tryFor = '';
+    xf.holdUntil = Date.now() + 900;
     scnPrepareNext();
   }
 
@@ -986,7 +941,7 @@ function getAudioContext() {
       active: xf.active, phase: xf.phase, ready: xf.ready, loading: xf.loading,
       error: xf.error, next: xf.next ? xf.next.permalink : '',
       current: scnCurrentHref(), preparedFor: xf.forHref, curId: xf.curId || 0,
-      anon: xf.anon || '',
+      anon: xf.anon || '', netNext: scnPlayerNextFromNet(),
       deckTime: xf.deck ? +(+xf.deck.currentTime).toFixed(2) : null,
       deckPaused: xf.deck ? xf.deck.paused : null,
       nativeGain: gainNode() ? +gainNode().gain.value.toFixed(3) : null,
@@ -1005,6 +960,16 @@ function getAudioContext() {
       ready: el.readyState,
       src: (el.currentSrc || el.src || '').slice(0, 60)
     };
+  };
+  window.__SCN_SEEK_NATIVE__ = function (seconds) {
+    var el = nativeMedia();
+    if (!el) return null;
+    try {
+      var dur = isFinite(el.duration) ? el.duration : 0;
+      var t = Math.max(0, Math.min(dur > 0.4 ? dur - 0.2 : seconds, Number(seconds) || 0));
+      el.currentTime = t;
+      return el.currentTime;
+    } catch (e) { return null; }
   };
 
   function progress() {
@@ -1033,7 +998,6 @@ function getAudioContext() {
   }
 
   function tickAudio(playing) {
-    if (window.__SCN_DUAL_DECK_ACTIVE__) return;   // <-- ДОБАВИТЬ
     var key = trackKey();
 
     if (key && audio.lastKey && key !== audio.lastKey) {
@@ -1043,6 +1007,7 @@ function getAudioContext() {
       audio.fadeOut = false;
       audio.advancing = false;
       audio.fadeAt = 0;
+      xf.since = Date.now();
       if (wasXf) {
         if (scnKeyIsNext(key)) {
           // the second deck already carries this track: line the native
@@ -1063,6 +1028,8 @@ function getAudioContext() {
         }
       }
       xf.forHref = '';
+      xf.tryFor = '';
+      xf.holdUntil = Date.now() + 900;   // let the player fire its /related call
       scnPrepareNext();
       return;
     }
@@ -1107,6 +1074,10 @@ function getAudioContext() {
     // true crossfade: start the next deck so both tracks overlap
     var inSec = audioCfg.fadeIn > 0 ? audioCfg.fadeIn : 0;
     var D = Math.min(outSec, inSec);
+    if (audioCfg.xfade && D > 0 && remain <= 25 && remain > D + 1.5 && !xf.active) {
+      var pid = scnPlayerNextFromNet();
+      if (pid && (!xf.next || xf.next.id !== pid)) scnPrepareById(pid);
+    }
     if (audioCfg.xfade && D > 0 && !audio.fadeOut && xf.ready && xf.next && canNext() && remain <= D && remain > 0.4) {
       if (scnStartXFade(remain, key)) return;
     }
@@ -1385,6 +1356,7 @@ function getAudioContext() {
     drawFadeGraph();
     var xcb = wrap.querySelector('input[data-toggle="xfade"]');
     if (xcb) xcb.checked = !!audioCfg.xfade;
+    syncLook();
   }
 
   /* ---------- graphs inside the settings panel ---------- */
@@ -1558,11 +1530,38 @@ function getAudioContext() {
     }
   }
 
+  function lookMarkup() {
+    var chips = '';
+    for (var i = 0; i < SCHEME_ORDER.length; i++) {
+      var id = SCHEME_ORDER[i], sc = SCHEMES[id];
+      chips += '<button type="button" class="scn-scheme' + (id === lookCfg.scheme ? ' m-on' : '') +
+        '" data-scheme="' + id + '"><i style="background:linear-gradient(100deg,' + sc.a1 + ',' + sc.a2 + ' 55%,' + sc.c2 + ')"></i>' +
+        sc.name + '</button>';
+    }
+    return '<div class="scn-sect"><span>' + t('lookBg') + '</span><em>' + t('lookBgSub') + '</em></div>' +
+      '<div class="scn-photo" id="scn-look-preview"' + (lookCfg.photo ? ' style="background-image:url(' + lookCfg.photo + ')"' : '') + '>' +
+        (lookCfg.photo ? '' : '<span class="scn-photo__empty">' + t('lookNoPhoto') + '</span>') +
+      '</div>' +
+      '<input type="file" class="scn-file" id="scn-look-file" accept="image/*">' +
+      '<div class="scn-photo__row"><button type="button" data-photo-pick>' + t('lookPick') + '</button>' +
+      '<button type="button" data-photo-clear>' + t('lookClear') + '</button></div>' +
+      '<div class="scn-band"><label>' + t('lookBlur') + '</label><input type="range" min="0" max="40" step="1" data-look="blur"><b data-lookval="blur">' + lookCfg.blur + ' px</b></div>' +
+      '<div class="scn-band"><label>' + t('lookDim') + '</label><input type="range" min="0" max="85" step="1" data-look="dim"><b data-lookval="dim">' + lookCfg.dim + ' %</b></div>' +
+      '<div class="scn-sep"></div>' +
+      '<div class="scn-sect"><span>' + t('lookScheme') + '</span><em>' + t('lookSchemeSub') + '</em></div>' +
+      '<div class="scn-schemes">' + chips + '</div>';
+  }
+
   function settingsMarkup() {
     return '<div class="scn-settings__card" role="dialog" aria-modal="true" aria-label="' + t('settingsTitle') + '">' +
         '<div class="scn-settings__head"><div><b>' + t('settingsTitle') + '</b><span>' + t('settingsSub') + '</span></div>' +
         '<button type="button" class="scn-settings__x" data-scn-close aria-label="' + t('close') + '">×</button></div>' +
         '<div class="scn-settings__body">' +
+          '<div class="scn-tabs">' +
+            '<button type="button" data-tab="audio" class="m-on">' + t('tabAudio') + '</button>' +
+            '<button type="button" data-tab="look">' + t('tabLook') + '</button>' +
+          '</div>' +
+          '<div class="scn-tabpane m-on" data-pane="audio">' +
           '<div class="scn-sect"><span>' + t('eqTitle') + '</span><em>' + t('eqSub') + '</em></div>' +
           '<canvas id="scn-eq-graph" class="scn-graph scn-eq-graph" aria-hidden="true"></canvas>' +
           '<div class="scn-band"><label>' + t('low') + '</label><input type="range" min="-12" max="12" step="1" data-band="bass"><b data-val="bass">0 ' + t('db') + '</b></div>' +
@@ -1591,6 +1590,8 @@ function getAudioContext() {
             '<button type="button" data-lang="ru"' + (lang === 'ru' ? ' class="m-on"' : '') + '>RU</button>' +
             '<button type="button" data-lang="en"' + (lang === 'en' ? ' class="m-on"' : '') + '>EN</button>' +
           '</div>' +
+          '</div>' +
+          '<div class="scn-tabpane" data-pane="look">' + lookMarkup() + '</div>' +
         '</div>' +
         '<div class="scn-settings__foot"><button type="button" class="scn-ghost" data-scn-reset>' + t('reset') + '</button>' +
         '<button type="button" class="scn-primary" data-scn-close>' + t('done') + '</button></div>' +
@@ -1607,6 +1608,17 @@ function getAudioContext() {
 
     var reset = wrap.querySelector('[data-scn-reset]');
     if (reset) reset.addEventListener('click', function () {
+      var lookPane = wrap.querySelector('.scn-tabpane[data-pane="look"]');
+      if (lookPane && lookPane.classList.contains('m-on')) {
+        // appearance tab: back to the default palette, keep the chosen photo
+        lookCfg.scheme = 'neon';
+        lookCfg.blur = 18;
+        lookCfg.dim = 55;
+        saveLook();
+        applyLook();
+        syncLook();
+        return;
+      }
       audioCfg.bass = 0;
       audioCfg.mid = 0;
       audioCfg.treble = 0;
@@ -1682,6 +1694,66 @@ function getAudioContext() {
           if (next !== lang) { lang = next; applyLang(); }
         });
       })(langs[l]);
+    }
+
+    /* ---------- settings tabs ---------- */
+    var tabs = wrap.querySelectorAll('[data-tab]');
+    for (var tb = 0; tb < tabs.length; tb++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          var name = btn.getAttribute('data-tab');
+          var all = wrap.querySelectorAll('[data-tab]');
+          for (var a = 0; a < all.length; a++) all[a].classList.toggle('m-on', all[a] === btn);
+          var panes = wrap.querySelectorAll('[data-pane]');
+          for (var q = 0; q < panes.length; q++) panes[q].classList.toggle('m-on', panes[q].getAttribute('data-pane') === name);
+          if (name === 'look') syncLook(); else syncSettings();
+        });
+      })(tabs[tb]);
+    }
+
+    /* ---------- background photo + palette ---------- */
+    var pick = wrap.querySelector('[data-photo-pick]');
+    var file = document.getElementById('scn-look-file');
+    if (pick && file) pick.addEventListener('click', function () { file.click(); });
+    if (file) file.addEventListener('change', function () {
+      var f = file.files && file.files[0];
+      readLookPhoto(f);
+      try { file.value = ''; } catch (e) { }
+    });
+    var clearPhoto = wrap.querySelector('[data-photo-clear]');
+    if (clearPhoto) clearPhoto.addEventListener('click', function () {
+      lookCfg.photo = '';
+      saveLook();
+      applyLook();
+      syncLook();
+    });
+
+    var looks = wrap.querySelectorAll('input[data-look]');
+    for (var lk = 0; lk < looks.length; lk++) {
+      (function (inp) {
+        inp.addEventListener('input', function () {
+          var k = inp.getAttribute('data-look');
+          var v = Number(inp.value) || 0;
+          lookCfg[k] = k === 'blur' ? Math.max(0, Math.min(40, v)) : Math.max(0, Math.min(85, v));
+          saveLook();
+          applyLook();
+          syncLook();
+        });
+      })(looks[lk]);
+    }
+
+    var chips = wrap.querySelectorAll('[data-scheme]');
+    for (var ch = 0; ch < chips.length; ch++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          var id = btn.getAttribute('data-scheme');
+          if (!SCHEMES[id]) return;
+          lookCfg.scheme = id;
+          saveLook();
+          applyLook();
+          syncLook();
+        });
+      })(chips[ch]);
     }
   }
 
@@ -2296,6 +2368,7 @@ function getAudioContext() {
       ensureObserver();
       ensureLayers();
       ensureHeaderHome();
+      if (!lookBooted && document.body) { lookBooted = true; applyLook(); }
       ensureHeaderStats();
       ensurePlayerUi();
       ensureVisualizer();
@@ -2310,6 +2383,7 @@ function getAudioContext() {
     } catch (e) { }
   }
 
+  applyLook();
   applyLang();
   tick();
   restoreScroll();
@@ -2329,47 +2403,5 @@ function getAudioContext() {
 
   /* expose for host-side re-application */
   window.__SCN_TICK__ = tick;
-/* ---------- DUAL_DECK boot & debug ---------- */
-
-window.DUAL_DECK = DUAL_DECK;
-
-window.__SCN_DD_START__ = function () {
-  console.log('[DualDeck] manual start');
-  return DUAL_DECK.start().catch(function (err) {
-    DUAL_DECK.stop(); 
-    console.error('[DualDeck] manual start failed:', (err && err.message) || err);
-    throw err;
-  });
-};
-window.__SCN_DD_STOP__ = function () {
-  console.log('[DualDeck] manual stop');
-  DUAL_DECK.stop();
-};
-
-document.addEventListener('click', function bootDualDeck() {
-  var dbg;
-  try { dbg = DUAL_DECK._debug(); } catch (err) {
-    console.warn('[DualDeck] _debug failed:', err);
-    return;
-  }
-  if (dbg.running) return;
-  console.log('[DualDeck] click detected, starting...');
-  DUAL_DECK.start().catch(function (err) {
-    console.error('[DualDeck] boot failed:', (err && err.message) || err);
-  });
-}, false);
-
-document.addEventListener('keydown', function (e) {
-  if (e.shiftKey && (e.key === 'D' || e.key === 'd')) {
-    e.preventDefault();
-    var dbg = DUAL_DECK._debug();
-    if (dbg.running) DUAL_DECK.stop();
-    else DUAL_DECK.start().catch(function (err) {
-      console.error('[DualDeck] hotkey start failed:', (err && err.message) || err);
-    });
-  }
-}, false);
-
-console.log('[DualDeck] module ready, use __SCN_DD_START__() or Shift+D');
 })();
 

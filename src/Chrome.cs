@@ -1,6 +1,8 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.IO;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 namespace SoundCloudNeon
@@ -10,6 +12,8 @@ namespace SoundCloudNeon
     {
         public enum Kind { Minimize, Maximize, Close, Restore, Home }
         public Kind ButtonKind = Kind.Minimize;
+        public Color Accent = Color.FromArgb(255, 45, 149);
+        public Color Glyph = Color.FromArgb(190, 182, 215);
 
         bool hover;
 
@@ -29,10 +33,11 @@ namespace SoundCloudNeon
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Parent != null ? Parent.BackColor : Color.FromArgb(8, 6, 16));
 
             bool close = ButtonKind == Kind.Close;
-            var hoverColor = close ? Color.FromArgb(240, 40, 90) : Color.FromArgb(38, 26, 60);
+            var hoverColor = close
+                ? Color.FromArgb(240, 40, 90)
+                : Color.FromArgb(70, Accent.R, Accent.G, Accent.B);
 
             if (hover)
             {
@@ -41,7 +46,7 @@ namespace SoundCloudNeon
                     g.FillPath(b, path);
             }
 
-            var penColor = hover ? Color.White : Color.FromArgb(190, 182, 215);
+            var penColor = hover ? Color.White : (close ? Color.FromArgb(210, 196, 220) : Glyph);
             using (var pen = new Pen(penColor, 1.15f))
             {
                 int cx = Width / 2, cy = Height / 2;
@@ -96,6 +101,9 @@ namespace SoundCloudNeon
         float t;
         bool active;
 
+        public Color Accent1 = Color.FromArgb(255, 45, 149);
+        public Color Accent2 = Color.FromArgb(177, 75, 255);
+
         public Equalizer()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
@@ -116,12 +124,11 @@ namespace SoundCloudNeon
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Parent != null ? Parent.BackColor : Color.FromArgb(8, 6, 16));
 
             int n = phases.Length;
             float gap = 2.5f;
             float w = (Width - gap * (n - 1)) / n;
-            using (var b = new LinearGradientBrush(new Rectangle(0, 0, Width, Height), Color.FromArgb(255, 45, 149), Color.FromArgb(177, 75, 255), 0f))
+            using (var b = new LinearGradientBrush(new Rectangle(0, 0, Width, Height), Accent1, Accent2, 0f))
             {
                 for (int i = 0; i < n; i++)
                 {
@@ -136,7 +143,9 @@ namespace SoundCloudNeon
         }
     }
 
-    /// <summary>Custom title bar: brand, now playing info, window buttons.</summary>
+    /// <summary>Custom title bar: brand, now playing info, window buttons.
+    /// It stays visible at all times and repaints itself with the palette and
+    /// background photo chosen in the app's appearance settings.</summary>
     internal sealed class TitleBar : Panel
     {
         public Label Brand = new Label();
@@ -150,16 +159,24 @@ namespace SoundCloudNeon
         public CaptionButton Close = new CaptionButton(CaptionButton.Kind.Close);
         readonly ToolTip tips = new ToolTip();
 
+        Color barBg = Color.FromArgb(8, 6, 16);
+        Color barText = Color.FromArgb(240, 236, 255);
+        Color barMuted = Color.FromArgb(168, 158, 196);
+        Color accent1 = Color.FromArgb(255, 45, 149);
+        Color accent2 = Color.FromArgb(139, 61, 255);
+        int photoDim = 55;
+        Bitmap photo;
+        string photoKey = "";
+
         public TitleBar()
         {
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
             Height = 52;
             BackColor = Color.FromArgb(8, 6, 16);
             Padding = new Padding(0);
 
             Brand.AutoSize = true;
             Brand.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
-            Brand.ForeColor = Color.FromArgb(240, 236, 255);
             Brand.Text = "SOUNDCLOUD";
             Brand.BackColor = Color.Transparent;
             Brand.Location = new Point(38, 13);
@@ -167,14 +184,12 @@ namespace SoundCloudNeon
 
             Badge.AutoSize = true;
             Badge.Font = new Font("Segoe UI", 7.5f, FontStyle.Bold);
-            Badge.ForeColor = Color.FromArgb(255, 45, 149);
             Badge.Text = "NEON";
             Badge.BackColor = Color.Transparent;
 
             Track.AutoSize = false;
             Track.Height = 18;
             Track.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
-            Track.ForeColor = Color.FromArgb(244, 240, 255);
             Track.BackColor = Color.Transparent;
             Track.TextAlign = ContentAlignment.MiddleCenter;
             Track.AutoEllipsis = true;
@@ -182,7 +197,6 @@ namespace SoundCloudNeon
             Sub.AutoSize = false;
             Sub.Height = 14;
             Sub.Font = new Font("Segoe UI", 8f);
-            Sub.ForeColor = Color.FromArgb(168, 158, 196);
             Sub.BackColor = Color.Transparent;
             Sub.TextAlign = ContentAlignment.MiddleCenter;
             Sub.AutoEllipsis = true;
@@ -192,6 +206,79 @@ namespace SoundCloudNeon
             tips.SetToolTip(Brand, "Главная (Alt+Home)");
             Resize += (s, e) => LayoutChildren();
             LayoutChildren();
+            ApplyPalette();
+        }
+
+        /// <summary>Receives the JSON payload sent by theme.js on every look change.</summary>
+        public void ApplyTheme(string json)
+        {
+            barBg = JCol(json, "bg", barBg);
+            barText = JCol(json, "text", barText);
+            barMuted = JCol(json, "muted", barMuted);
+            accent1 = JCol(json, "a1", accent1);
+            accent2 = JCol(json, "a2", accent2);
+            photoDim = Math.Max(0, Math.Min(85, JInt(json, "dim", photoDim)));
+            SetPhoto(JStr(json, "photo"));
+            ApplyPalette();
+            Invalidate(true);
+        }
+
+        void ApplyPalette()
+        {
+            BackColor = barBg;
+            Brand.ForeColor = barText;
+            Badge.ForeColor = accent1;
+            Track.ForeColor = barText;
+            Sub.ForeColor = barMuted;
+
+            Bars.Accent1 = accent1;
+            Bars.Accent2 = accent2;
+
+            var glyph = Mix(barText, barMuted, 0.35);
+            Home.Accent = accent1; Home.Glyph = glyph;
+            Min.Accent = accent1; Min.Glyph = glyph;
+            Max.Accent = accent1; Max.Glyph = glyph;
+            Close.Accent = accent1; Close.Glyph = barText;
+            Bars.Invalidate();
+        }
+
+        void SetPhoto(string dataUrl)
+        {
+            dataUrl = dataUrl ?? "";
+            if (dataUrl == photoKey) return;
+            photoKey = dataUrl;
+            if (photo != null) { photo.Dispose(); photo = null; }
+            if (dataUrl.Length == 0) return;
+            try
+            {
+                int comma = dataUrl.IndexOf(',');
+                if (comma < 0) return;
+                var bytes = Convert.FromBase64String(dataUrl.Substring(comma + 1));
+                using (var ms = new MemoryStream(bytes))
+                using (var src = Image.FromStream(ms))
+                {
+                    int sw = Math.Max(1, src.Width / 14);
+                    int sh = Math.Max(1, src.Height / 14);
+                    using (var small = new Bitmap(sw, sh))
+                    {
+                        using (var g = Graphics.FromImage(small))
+                        {
+                            g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                            g.DrawImage(src, new Rectangle(0, 0, sw, sh));
+                        }
+                        int bw = 520;
+                        int bh = Math.Max(1, (int)Math.Round(bw * (double)src.Height / Math.Max(1, src.Width)));
+                        var big = new Bitmap(bw, bh);
+                        using (var g = Graphics.FromImage(big))
+                        {
+                            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                            g.DrawImage(small, new Rectangle(0, 0, bw, bh));
+                        }
+                        photo = big;
+                    }
+                }
+            }
+            catch { photo = null; }
         }
 
         void LayoutChildren()
@@ -216,38 +303,98 @@ namespace SoundCloudNeon
             Sub.Bounds = new Rectangle(centerX - 122, 27, 244, 14);
         }
 
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            int w = Math.Max(1, ClientSize.Width);
+            int h = Math.Max(1, ClientSize.Height);
+
+            if (photo != null)
+            {
+                double k = Math.Max((double)w / photo.Width, (double)h / photo.Height);
+                int pw = (int)Math.Ceiling(photo.Width * k);
+                int ph = (int)Math.Ceiling(photo.Height * k);
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(photo, new Rectangle((w - pw) / 2, (h - ph) / 2, pw, ph));
+
+                int a = (int)Math.Round(255 * photoDim / 100.0);
+                if (a > 0)
+                    using (var b = new SolidBrush(Color.FromArgb(a, 0, 0, 0)))
+                        g.FillRectangle(b, ClientRectangle);
+                using (var b = new SolidBrush(Color.FromArgb(92, barBg)))
+                    g.FillRectangle(b, ClientRectangle);
+            }
+            else
+            {
+                using (var b = new LinearGradientBrush(new Rectangle(0, 0, w, h), barBg, Mix(barBg, accent2, 0.16), 0f))
+                    g.FillRectangle(b, ClientRectangle);
+            }
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            using (var b = new SolidBrush(Color.FromArgb(8, 6, 16)))
-                g.FillRectangle(b, ClientRectangle);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
 
             var logo = new Rectangle(16, 15, 22, 22);
             using (var path = CaptionButton.Round(logo, 7))
-            using (var lg = new LinearGradientBrush(logo, Color.FromArgb(255, 45, 149), Color.FromArgb(126, 60, 255), 55f))
+            using (var lg = new LinearGradientBrush(logo, accent1, accent2, 55f))
                 g.FillPath(lg, path);
 
-            using (var pen = new Pen(Color.FromArgb(240, 240, 255), 1.6f))
+            using (var pen = new Pen(Mix(barText, Color.White, 0.4), 1.6f))
             {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
                 float pad = 1.5f;
                 g.DrawLine(pen, logo.X + 6, logo.Y + 15 + pad, logo.X + 6, logo.Y + 9 + pad);
                 g.DrawLine(pen, logo.X + 10.5f, logo.Y + 17 + pad, logo.X + 10.5f, logo.Y + 5 + pad);
                 g.DrawLine(pen, logo.X + 15, logo.Y + 15 + pad, logo.X + 15, logo.Y + 9 + pad);
             }
 
-            using (var pen = new Pen(Color.FromArgb(34, 22, 54), 1f))
+            using (var pen = new Pen(Mix(barBg, Color.Black, 0.45), 1f))
                 g.DrawLine(pen, 0, Height - 1, Width, Height - 1);
 
-            using (var b = new LinearGradientBrush(new Rectangle(0, 0, Width, 2),
-                Color.FromArgb(0, 255, 45, 149), Color.FromArgb(255, 45, 149), 0f))
+            using (var b = new LinearGradientBrush(new Rectangle(0, 0, Math.Max(1, Width), 2), accent1, accent2, 0f))
             {
                 var blend = new ColorBlend(4);
-                blend.Colors = new[] { Color.FromArgb(0, 255, 45, 149), Color.FromArgb(220, 255, 45, 149), Color.FromArgb(220, 177, 75, 255), Color.FromArgb(0, 94, 231, 255) };
+                blend.Colors = new[] {
+                    Color.FromArgb(0, accent1),
+                    Color.FromArgb(220, accent1),
+                    Color.FromArgb(220, accent2),
+                    Color.FromArgb(0, accent2)
+                };
                 blend.Positions = new[] { 0f, 0.35f, 0.7f, 1f };
                 b.InterpolationColors = blend;
                 g.FillRectangle(b, new Rectangle(0, Height - 2, Width, 2));
             }
+        }
+
+        static Color Mix(Color a, Color b, double t)
+        {
+            t = Math.Max(0, Math.Min(1, t));
+            return Color.FromArgb(
+                (int)Math.Round(a.R + (b.R - a.R) * t),
+                (int)Math.Round(a.G + (b.G - a.G) * t),
+                (int)Math.Round(a.B + (b.B - a.B) * t));
+        }
+
+        static string JStr(string json, string key)
+        {
+            var m = Regex.Match(json ?? "", "\"" + key + "\"\\s*:\\s*\"([^\"]*)\"");
+            return m.Success ? m.Groups[1].Value : null;
+        }
+
+        static int JInt(string json, string key, int dflt)
+        {
+            var m = Regex.Match(json ?? "", "\"" + key + "\"\\s*:\\s*(-?\\d+)");
+            int v;
+            return m.Success && int.TryParse(m.Groups[1].Value, out v) ? v : dflt;
+        }
+
+        static Color JCol(string json, string key, Color dflt)
+        {
+            var s = JStr(json, key);
+            if (string.IsNullOrEmpty(s)) return dflt;
+            try { return ColorTranslator.FromHtml(s); }
+            catch { return dflt; }
         }
     }
 }

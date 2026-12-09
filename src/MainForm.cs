@@ -33,10 +33,6 @@ namespace SoundCloudNeon
         readonly bool audioTest;
 
         const int BAR_FULL = 52;
-        const int BAR_PEEK = 7;
-        readonly Timer barWatch = new Timer { Interval = 120 };
-        bool barShown = true;
-        int barLeaveAt;
 
         CoreWebView2Environment env;
         readonly System.Collections.Generic.List<string> authMessages = new System.Collections.Generic.List<string>();
@@ -162,50 +158,14 @@ namespace SoundCloudNeon
             bar.MouseDown += DragWindow;
 
             KeyDown += OnKeyDown;
-            InitBarAutoHide();
+            InitBar();
         }
 
-        /// <summary>The title strip tucks itself away and only slides back when the
-        /// pointer touches the top edge, so the page gets the whole window.</summary>
-        void InitBarAutoHide()
+        /// <summary>The title strip is permanent: the window buttons must stay
+        /// reachable at any scroll position. Only full screen hides it.</summary>
+        void InitBar()
         {
-            barWatch.Tick += (s, e) => WatchBar();
-            barWatch.Start();
-            if (barPinned) { bar.Height = BAR_FULL; return; }
-            // keep the chrome visible for a moment on launch so it is discoverable
-            barLeaveAt = Environment.TickCount + 1400;
-        }
-
-        void WatchBar()
-        {
-            if (chromeHidden || WindowState == FormWindowState.Minimized) return;
-            if (barPinned) { ShowBar(); return; }
-
-            var p = PointToClient(Cursor.Position);
-            int top = Padding.Top;
-            int edge = barShown ? BAR_FULL : BAR_PEEK;
-            bool overBar = p.X >= 0 && p.X < ClientSize.Width && p.Y >= 0 && p.Y < top + edge + 2;
-
-            if (overBar) { ShowBar(); barLeaveAt = 0; return; }
-            if (!barShown) return;
-
-            if (barLeaveAt == 0) barLeaveAt = Environment.TickCount;
-            else if (Environment.TickCount - barLeaveAt > 420) HideBar();
-        }
-
-        void ShowBar()
-        {
-            if (barShown) return;
-            barShown = true;
             bar.Height = BAR_FULL;
-        }
-
-        void HideBar()
-        {
-            if (!barShown) return;
-            barShown = false;
-            bar.Height = BAR_PEEK;
-            barLeaveAt = 0;
         }
 
         /// <summary>Home button in the title bar and Alt+Home both return to the discovery screen.</summary>
@@ -697,6 +657,12 @@ namespace SoundCloudNeon
             try { msg = e.TryGetWebMessageAsString(); } catch { return; }
             if (string.IsNullOrEmpty(msg)) return;
 
+            if (msg.StartsWith("scnbar|", StringComparison.Ordinal))
+            {
+                try { bar.ApplyTheme(msg.Substring(7)); } catch { }
+                return;
+            }
+
             var p = msg.Split('|');
             if (p[0] == "state" && p.Length >= 5)
             {
@@ -959,6 +925,19 @@ namespace SoundCloudNeon
                 }
                 catch { }
                 await Task.Delay(1200);
+                try
+                {
+                    await web.CoreWebView2.ExecuteScriptAsync(
+                        "(function(){var b=document.querySelector('[data-tab=\"look\"]');if(b)b.click();" +
+                        "try{var c=document.createElement('canvas');c.width=960;c.height=600;var g=c.getContext('2d');" +
+                        "var lg=g.createLinearGradient(0,0,960,600);lg.addColorStop(0,'#141a33');lg.addColorStop(.5,'#2a1b46');lg.addColorStop(1,'#5a2450');" +
+                        "g.fillStyle=lg;g.fillRect(0,0,960,600);" +
+                        "var glows=[[190,120,260,'#ff2d95'],[760,420,320,'#5ee7ff'],[520,90,220,'#8b3dff']];" +
+                        "for(var k=0;k<glows.length;k++){var q=glows[k];var rg=g.createRadialGradient(q[0],q[1],0,q[0],q[1],q[2]);rg.addColorStop(0,q[3]);rg.addColorStop(1,'rgba(0,0,0,0)');g.globalAlpha=.5;g.fillStyle=rg;g.fillRect(0,0,960,600);}" +
+                        "window.__SCN_LOOK__.photo=c.toDataURL('image/jpeg',.82);window.__SCN_APPLY_LOOK__();}catch(e){}return 'look';})()");
+                }
+                catch { }
+                await Task.Delay(700);
             }
             if (statsProbe)
             {
@@ -1046,6 +1025,33 @@ namespace SoundCloudNeon
                     "gain:(a&&a.chain)?+ (a.chain.nativeGain||a.chain.master).gain.value.toFixed(3):null});})()"));
                 log.AppendLine("after handoff: " + after);
 
+                // natural end: nobody clicks "next" — the player reaches the end
+                // of the track by itself and the transition must still overlap
+                var ready2 = false;
+                for (int i = 0; i < 24; i++)
+                {
+                    var st2 = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
+                        "(function(){try{return JSON.stringify(window.__SCN_XF__?window.__SCN_XF__():null);}catch(e){return 'null';}})()"));
+                    if (st2 != null && st2.Contains("\"ready\":true")) { ready2 = true; break; }
+                    await Task.Delay(500);
+                }
+                log.AppendLine("natural ready: " + ready2);
+                var seek = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
+                    "(function(){try{var m=window.__SCN_MEDIA__();if(!m||!m.dur)return 'no-media';" +
+                    "return JSON.stringify({at:window.__SCN_SEEK_NATIVE__(m.dur-8),dur:m.dur});}catch(e){return 'err:'+e;}})()"));
+                log.AppendLine("natural seek: " + seek);
+                string firstIn = null, naturalEnd = null;
+                for (int i = 0; i < 34; i++)
+                {
+                    await Task.Delay(500);
+                    var st3 = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
+                        "(function(){try{return JSON.stringify(window.__SCN_XF__?window.__SCN_XF__():null);}catch(e){return 'null';}})()"));
+                    if (firstIn == null && st3 != null && st3.Contains("\"phase\":\"in\"")) firstIn = st3;
+                    if (firstIn != null && st3 != null && st3.Contains("\"active\":false")) { naturalEnd = st3; break; }
+                }
+                log.AppendLine("natural overlap: " + (firstIn ?? "none"));
+                log.AppendLine("natural end: " + (naturalEnd ?? "none"));
+
                 var net = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
                     "(function(){try{var a=window.__SCN_NET__||[];return JSON.stringify(a.filter(function(u){return /station|next|related|tracks\\?ids|stream/i.test(u);}).slice(-25));}catch(e){return '[]';}})()"));
                 log.AppendLine("net: " + net);
@@ -1103,6 +1109,7 @@ namespace SoundCloudNeon
                     "r.eqCanvas=(function(){var c=document.getElementById('scn-eq-graph');return c?c.width+'x'+c.height:null;})();" +
                     "r.stats=(function(){try{var s=window.__SCN_STATS__||{};return {days:Object.keys(s.days||{}).length,tracks:Object.keys(s.meta||{}).length,first:s.first||0};}catch(e){return null;}})();" +
                     "r.href=location.href;r.scroll=Math.round(window.scrollY||0);" +
+                    "r.queue=(function(){try{var q=document.querySelector('.queue')||document.querySelector('.playbackSoundBadge__queue');if(!q)return null;var its=q.querySelectorAll('.queueItem,.queue__item');var arr=[];for(var i=0;i<its.length&&i<8;i++){arr.push((its[i].className||'').slice(0,40)+' :: '+(its[i].innerText||'').replace(/\\s+/g,' ').slice(0,70));}return {n:its.length,text:(q.innerText||'').replace(/\\s+/g,' ').slice(0,200),items:arr};}catch(e){return 'err';}})();" +
                     "r.session=(function(){try{return localStorage.getItem('scn-session-v1')||'';}catch(e){return '';}})();" +
                     "r.tech=(function(){var a=document.querySelectorAll('audio'),o={n:a.length,hls:typeof window.Hls,sc:typeof window.sc,ms:typeof window.MediaSource,srcs:[]};for(var i=0;i<a.length;i++)o.srcs.push((a[i].currentSrc||a[i].src||'').slice(0,80));try{var h=window.__sc_hydration||[];for(var j=0;j<h.length;j++)if(h[j].hydratable==='apiClient')o.cid=(h[j].data&&h[j].data.id)||'';}catch(e){}return o;})();" +
                     "r.profile=(function(){var u=document.querySelector('.profileHeaderInfo__userName');if(!u)return null;function cs(s){var e=document.querySelector(s);if(!e)return null;var c=getComputedStyle(e);return {bg:c.backgroundColor,img:c.backgroundImage.slice(0,70),color:c.color,radius:c.borderRadius};}return {user:cs('.profileHeaderInfo__userName'),add:cs('.profileHeaderInfo__additional'),content:cs('.profileHeaderInfo__content'),info:cs('.profileHeaderInfo'),hdr:cs('.profileHeader'),bar:cs('.userInfoBar'),tabs:cs('.profileTabs')};})();" +
@@ -1237,3 +1244,9 @@ namespace SoundCloudNeon
         }
     }
 }
+
+
+
+
+
+
