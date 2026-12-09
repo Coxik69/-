@@ -1,4 +1,13 @@
 /* SoundCloud Neon — runtime injection (self-healing, runs on every document) */
+(function ensureHls() {
+  if (window.Hls) return;
+  var s = document.createElement('script');
+  // если файл лежит локально в assets/ — укажи путь, который реально доступен из WebView2:
+  s.src = 'assets/hls.js';
+  // если не хочешь возиться с путями — CDN:
+  // s.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js';
+  document.head.appendChild(s);
+})();
 (function () {
   'use strict';
 
@@ -9,6 +18,93 @@
     try { if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(msg); } catch (e) { }
   };
 
+  /* ============================================================
+     NATIVE MEDIA ELEMENT — SoundCloud creates its <audio> at runtime,
+     so remember every element it plays. The crossfade needs the real
+     element to line the two decks up after the hand-off.
+     ============================================================ */
+  var nativeEls = [];
+  function keepMedia(el) {
+    try {
+      if (!el || String(el.tagName).toLowerCase() !== 'audio') return el;
+      if (el.id === 'scn-deck-b') return el;
+      if (nativeEls.indexOf(el) < 0) nativeEls.push(el);
+    } catch (e) { }
+    return el;
+  }
+  try {
+    var origPlay = HTMLMediaElement.prototype.play;
+    if (!HTMLMediaElement.prototype.__scnPlay) {
+      HTMLMediaElement.prototype.play = function () {
+        keepMedia(this);
+        return origPlay.apply(this, arguments);
+      };
+      HTMLMediaElement.prototype.__scnPlay = true;
+    }
+  } catch (e) { }
+  try {
+    var OrigAudio = window.Audio;
+    if (OrigAudio && !OrigAudio.__scnCtor) {
+      var AudioWrap = function (src) {
+        var el = src == null ? new OrigAudio() : new OrigAudio(src);
+        keepMedia(el);
+        return el;
+      };
+      AudioWrap.prototype = OrigAudio.prototype;
+      AudioWrap.__scnCtor = true;
+      window.Audio = AudioWrap;
+    }
+  } catch (e) { }
+  function nativeMedia() {
+    var best = null;
+    for (var i = 0; i < nativeEls.length; i++) {
+      var el = nativeEls[i];
+      if (!el || el.id === 'scn-deck-b') continue;
+      try {
+        if (el.readyState >= 1 || el.duration > 0) {
+          if (!best || (!el.paused && best.paused)) best = el;
+        } else if (!best) best = el;
+      } catch (e) { }
+    }
+    return best;
+  }
+
+  /* ============================================================
+     NETWORK LOG — keep the recent api-v2 calls so the crossfade can
+     learn which track the player itself is going to pick next.
+     ============================================================ */
+  var netLog = [];
+  function logNet(url) {
+    try {
+      var s = String(url || '');
+      if (s.indexOf('api-v2.soundcloud.com') < 0) return;
+      if (netLog.length > 160) netLog.shift();
+      netLog.push(s);
+    } catch (e) { }
+  }
+  try {
+    if (window.fetch && !window.fetch.__scnNet) {
+      var origFetch = window.fetch;
+      var wrappedFetch = function (input, init) {
+        logNet(typeof input === 'string' ? input : (input && input.url));
+        return origFetch.apply(this, arguments);
+      };
+      wrappedFetch.__scnNet = true;
+      window.fetch = wrappedFetch;
+    }
+  } catch (e) { }
+  try {
+    if (window.XMLHttpRequest && !XMLHttpRequest.prototype.__scnNet) {
+      var origOpen = XMLHttpRequest.prototype.open;
+      XMLHttpRequest.prototype.open = function (m, u) {
+        logNet(u);
+        return origOpen.apply(this, arguments);
+      };
+      XMLHttpRequest.prototype.__scnNet = true;
+    }
+  } catch (e) { }
+  window.__SCN_NET__ = netLog;
+  window.__SCN_NATIVE_ELS__ = nativeEls;   // <-- ДОБАВИТЬ
   /* ============================================================
      LANGUAGE — Russian by default, English optional. Only our own
      additions (player tools, settings, home link) are translated;
@@ -30,8 +126,10 @@
       fadeTitle: 'Переход между треками', fadeSub: 'отдельно затухание и нарастание',
       fadeOutLabel: 'Затухание', fadeInLabel: 'Нарастание',
       crossfade: 'Плавный переход', off: 'выкл', secSuffix: ' с', db: 'дБ',
-      hint: 'Текущий трек плавно уходит в тишину, следующий появляется с нарастанием. 0 — выключено.',
-      hint2: 'Оба потока одновременно SoundCloud отдаёт только по HLS, поэтому стык идёт без наложения — зато без щелчка и провала громкости.',
+      xfadeLabel: 'Наложение треков',
+      xfadeSub: 'следующий трек входит поверх текущего',
+      hint: 'Следующий трек подгружается заранее и звучит одновременно с уходящим: громкость перетекает без паузы. 0 — выключено.',
+      hint2: 'Наложение идёт на двух деках через hls.js; если трек не успел подготовиться, переход откатывается к плавному затуханию без наложения.',
       reset: 'Сбросить', done: 'Готово', close: 'Закрыть', langLabel: 'Язык',
       stats: 'Статистика', statsTitle: 'Статистика прослушивания',
       statsSub: 'Время, артисты, треки и активность по дням',
@@ -55,8 +153,10 @@
       fadeTitle: 'Track transition', fadeSub: 'fade-out and fade-in separately',
       fadeOutLabel: 'Fade out', fadeInLabel: 'Fade in',
       crossfade: 'Smooth transition', off: 'off', secSuffix: ' s', db: 'dB',
-      hint: 'The current track fades to silence and the next one rises in. 0 — off.',
-      hint2: 'SoundCloud serves both tracks over HLS only, so the join has no overlap — but no click or volume dip either.',
+      xfadeLabel: 'Overlap tracks',
+      xfadeSub: 'the next track rises over the current one',
+      hint: 'The next track is preloaded and plays together with the outgoing one: volume flows over with no pause. 0 — off.',
+      hint2: 'The overlap runs on two decks through hls.js; if the next track is not ready in time, the transition falls back to a gap-free fade.',
       reset: 'Reset', done: 'Done', close: 'Close', langLabel: 'Language',
       stats: 'Statistics', statsTitle: 'Listening statistics',
       statsSub: 'Time, artists, tracks and daily activity',
@@ -111,11 +211,12 @@
   }
 
   function loadAudioCfg() {
-    var d = { bass: 0, mid: 0, treble: 0, fadeOut: 4, fadeIn: 3 };
+    var d = { bass: 0, mid: 0, treble: 0, fadeOut: 4, fadeIn: 3, xfade: true };
     try {
       var raw = localStorage.getItem(AUDIO_KEY);
       if (raw) {
         var o = JSON.parse(raw) || {};
+        d.xfade = o.xfade !== false;
         d.bass = clampDb(o.bass);
         d.mid = clampDb(o.mid);
         d.treble = clampDb(o.treble);
@@ -142,7 +243,7 @@
           try {
             var ctx = this.context;
             if (dest && ctx && dest === ctx.destination && ctx.__scnChain && this !== ctx.__scnChain.master) {
-              return origConnect.call(this, ctx.__scnChain.low);
+              return origConnect.call(this, ctx.__scnChain.nativeGain || ctx.__scnChain.low);
             }
           } catch (e) { }
           return origConnect.apply(this, arguments);
@@ -172,7 +273,10 @@
           limiter.release.value = 0.25;
           var master = ctx.createGain();
           master.gain.value = 1;
+          var nativeGain = ctx.createGain();
+          nativeGain.gain.value = 1;
           var analyser = null;
+          nativeGain.connect(low);
           low.connect(mid);
           mid.connect(high);
           high.connect(limiter);
@@ -187,7 +291,7 @@
             analyser = null;
             origConnect.call(master, ctx.destination);
           }
-          ctx.__scnChain = { low: low, mid: mid, high: high, limiter: limiter, master: master, analyser: analyser };
+          ctx.__scnChain = { low: low, mid: mid, high: high, limiter: limiter, master: master, nativeGain: nativeGain, analyser: analyser };
           audio.ctx = ctx;
           audio.chain = ctx.__scnChain;
           audio.analyser = analyser;
@@ -208,7 +312,319 @@
       try { if (window.webkitAudioContext === AC) window.webkitAudioContext = Wrapped; } catch (e) { }
     } catch (e) { }
   }
+  // ============================================================
+// DUAL DECK CROSSFADE v2 — агрессивный mute нативного плеера,
+// корректный порядок play→ramp, предзагрузка деков.
+// ============================================================
+const DUAL_DECK = (function () {
+  let ctx = null;
+  let deckA = null, deckB = null;
+  let activeDeck = 'A';
+  let crossfadeSec = 6;
+  let crossfadeTimer = null;
+  let clientId = null;
+  let muteGuardInstalled = false;
+  let running = false; 
 
+function getAudioContext() {
+  if (ctx) return ctx;
+  // Переиспользуем ctx SoundCloud, чтобы EQ, анализатор и лимитер применялись к декам
+  if (window.__SCN_AUDIO__ && window.__SCN_AUDIO__.ctx) {
+    ctx = window.__SCN_AUDIO__.ctx;
+  } else {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  const resume = () => { if (ctx.state === 'suspended') ctx.resume().catch(() => {}); };
+  document.addEventListener('click', resume, { passive: true });
+  document.addEventListener('keydown', resume, { passive: true });
+  return ctx;
+}
+
+  // ---------- MUTE GUARD ----------
+  function isOurElement(el) {
+    return !!(el && el.dataset && el.dataset.dualdeck === '1');
+  }
+
+  function sweepMute() {
+    try {
+      document.querySelectorAll('audio, video').forEach(el => {
+        if (isOurElement(el)) return;
+        try {
+          if (!el.muted) el.muted = true;
+          if (el.volume !== 0) el.volume = 0;
+        } catch (e) {}
+      });
+    } catch (e) {}
+  }
+
+  function installMuteGuard() {
+    if (muteGuardInstalled) return;
+    muteGuardInstalled = true;
+
+    // 1) Перехватываем play() — гасим любой не наш медиаэлемент ДО старта
+    const origPlay = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      if (!isOurElement(this)) {
+        try { this.muted = true; this.volume = 0; } catch (e) {}
+      }
+      return origPlay.apply(this, arguments);
+    };
+
+    // 2) MutationObserver — гасим только что добавленные элементы
+    try {
+      const obs = new MutationObserver(muts => {
+        for (const m of muts) {
+          for (const node of m.addedNodes) {
+            if (!node) continue;
+            if (node.nodeName === 'AUDIO' || node.nodeName === 'VIDEO') {
+              if (!isOurElement(node)) { try { node.muted = true; node.volume = 0; } catch (e) {} }
+            } else if (node.querySelectorAll) {
+              node.querySelectorAll('audio, video').forEach(el => {
+                if (!isOurElement(el)) { try { el.muted = true; el.volume = 0; } catch (e) {} }
+              });
+            }
+          }
+        }
+      });
+      obs.observe(document.documentElement, { childList: true, subtree: true });
+    } catch (e) {}
+
+    // 3) Периодическая зачистка (SoundCloud иногда сбрасывает muted)
+    setInterval(sweepMute, 300);
+
+    sweepMute();
+  }
+  // ---------- /MUTE GUARD ----------
+
+  function getClientId() {
+    if (clientId) return clientId;
+    try {
+      const h = window.__sc_hydration;
+      if (h) for (const it of h) if (it && it.hydratable === 'apiClient' && it.data && it.data.id) { clientId = it.data.id; return clientId; }
+    } catch (e) {}
+    try {
+      for (const s of document.querySelectorAll('script[src]')) {
+        const m = s.src.match(/client_id=([a-zA-Z0-9]+)/);
+        if (m) { clientId = m[1]; return clientId; }
+      }
+    } catch (e) {}
+    try {
+      for (const e of performance.getEntriesByType('resource')) {
+        const m = e.name.match(/client_id=([a-zA-Z0-9]+)/);
+        if (m) { clientId = m[1]; return clientId; }
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function getCurrentTrackId() {
+    try {
+      const h = window.__sc_hydration;
+      if (h) for (const it of h) if (it && it.hydratable === 'sound' && it.data && it.data.id) return it.data.id;
+    } catch (e) {}
+    return null;
+  }
+
+  async function getHlsUrl(trackId) {
+    const cid = getClientId();
+    if (!cid) throw new Error('client_id не найден');
+    const url = 'https://api-v2.soundcloud.com/tracks/' + encodeURIComponent(trackId) + '/stream/hls?client_id=' + cid;
+    const res = await fetch(url, { credentials: 'include' });
+    if (!res.ok) throw new Error('stream/hls ' + res.status);
+    const data = await res.json();
+    if (!data.url) throw new Error('нет HLS url');
+    return data.url;
+  }
+
+  async function getNextTrackId(trackId) {
+    const cid = getClientId();
+    if (!cid) return null;
+    const url = 'https://api-v2.soundcloud.com/tracks/' + encodeURIComponent(trackId) + '/related?client_id=' + cid + '&limit=10';
+    const res = await fetch(url, { credentials: 'include' });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const pool = (data.collection || []).filter(t => t && t.streamable && t.policy !== 'BLOCK');
+    return pool.length ? pool[0].id : null;
+  }
+
+  function hardSetGain(gainNode, value) {
+    const now = ctx.currentTime;
+    if (gainNode.gain.cancelAndHoldAtTime) gainNode.gain.cancelAndHoldAtTime(now);
+    else gainNode.gain.cancelScheduledValues(now);
+    gainNode.gain.setValueAtTime(value, now);
+  }
+
+  function rampGain(gainNode, target, seconds) {
+    const now = ctx.currentTime;
+    if (gainNode.gain.cancelAndHoldAtTime) gainNode.gain.cancelAndHoldAtTime(now);
+    else gainNode.gain.cancelScheduledValues(now);
+    gainNode.gain.setValueAtTime(gainNode.gain.value, now);
+    gainNode.gain.linearRampToValueAtTime(target, now + seconds);
+  }
+
+  async function makeDeck(name) {
+    const audio = new Audio();
+    audio.dataset.dualdeck = '1';     // помечаем ДО play() — mute guard не тронет
+      try {
+    const arr = window.__SCN_NATIVE_ELS__;
+    if (Array.isArray(arr)) {
+      const i = arr.indexOf(audio);
+      if (i >= 0) arr.splice(i, 1);
+    }
+  } catch (e) {}
+  audio.crossOrigin = 'anonymous';
+    audio.preload = 'auto';
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    const srcNode = ctx.createMediaElementSource(audio);
+    srcNode.connect(gain).connect(ctx.destination);
+    return { name, audio, gain, srcNode, hls: null, trackId: null };
+  }
+
+  async function loadIntoDeck(deck, trackId) {
+    if (deck.hls) { try { deck.hls.destroy(); } catch (e) {} deck.hls = null; }
+    deck.trackId = trackId;
+    hardSetGain(deck.gain, 0);
+
+    const hlsUrl = await getHlsUrl(trackId);
+
+    if (window.Hls && window.Hls.isSupported()) {
+      const hls = new window.Hls({ enableWorker: true, lowLatencyMode: false });
+      hls.loadSource(hlsUrl);
+      hls.attachMedia(deck.audio);
+      deck.hls = hls;
+      await new Promise((resolve, reject) => {
+        const onParsed = () => { hls.off(window.Hls.Events.MANIFEST_PARSED, onParsed); resolve(); };
+        hls.on(window.Hls.Events.MANIFEST_PARSED, onParsed);
+        hls.on(window.Hls.Events.ERROR, (_e, d) => { if (d && d.fatal) reject(new Error('HLS fatal: ' + d.type)); });
+      });
+    } else {
+      deck.audio.src = hlsUrl;
+      await new Promise(r => deck.audio.addEventListener('loadedmetadata', r, { once: true }));
+    }
+
+    // Ждём готовности к воспроизведению, чтобы play() во время кроссфейда
+    // резолвился мгновенно (иначе рамп уедет вперёд, и B стартует громко).
+    if (deck.audio.readyState < 3) {
+      await new Promise(resolve => {
+        let done = false;
+        const finish = () => { if (done) return; done = true; deck.audio.removeEventListener('canplay', finish); resolve(); };
+        deck.audio.addEventListener('canplay', finish);
+        setTimeout(finish, 8000);
+      });
+    }
+  }
+
+  function armCrossfade(from, to) {
+    if (crossfadeTimer) { clearTimeout(crossfadeTimer); crossfadeTimer = null; }
+    const tick = () => {
+      if (!from.audio.duration || !isFinite(from.audio.duration)) {
+        crossfadeTimer = setTimeout(tick, 250); return;
+      }
+      const remain = from.audio.duration - from.audio.currentTime;
+      if (remain <= crossfadeSec + 0.15) {
+        crossfadeTimer = null;
+        startCrossfade(from, to);
+      } else {
+        crossfadeTimer = setTimeout(tick, 150);
+      }
+    };
+    tick();
+  }
+
+  async function startCrossfade(from, to) {
+    try {
+      if (ctx.state === 'suspended') await ctx.resume();
+
+      // ВАЖНО: сначала play, затем рампы. Иначе рамп успевает доехать
+      // до 1, пока play() ещё ждёт буферизации.
+      await to.audio.play();
+
+      hardSetGain(to.gain, 0);            // гарантированно 0 в момент старта
+      rampGain(from, 0, crossfadeSec);
+      rampGain(to, 1, crossfadeSec);
+
+      setTimeout(() => {
+        try { from.audio.pause(); } catch (e) {}
+        try { from.audio.currentTime = 0; } catch (e) {}
+        hardSetGain(from.gain, 0);
+        hardSetGain(to.gain, 1);
+        activeDeck = (activeDeck === 'A') ? 'B' : 'A';
+        console.log('[DualDeck] active =', activeDeck, 'track =', to.trackId);
+        prepareNextCrossfade().catch(e => console.warn('[DualDeck] prep failed', e));
+      }, crossfadeSec * 1000 + 150);
+    } catch (e) {
+      console.error('[DualDeck] crossfade error', e);
+    }
+  }
+
+  async function prepareNextCrossfade() {
+    const active = activeDeck === 'A' ? deckA : deckB;
+    const idle   = activeDeck === 'A' ? deckB : deckA;
+    if (!active.trackId) return;
+    const nextId = await getNextTrackId(active.trackId);
+    if (!nextId) { console.warn('[DualDeck] нет следующего трека'); return; }
+    await loadIntoDeck(idle, nextId);
+    armCrossfade(active, idle);
+  }
+
+  async function start() {
+    if (running) { console.warn('[DualDeck] already running'); return; }
+      crossfadeSec = Math.max(2, Math.min(
+    audioCfg.fadeOut || 6,
+    audioCfg.fadeIn || 6
+  ));
+  running = true;   
+    window.__SCN_DUAL_DECK_ACTIVE__ = true;   // <-- ДОБАВИТЬ в начале
+    getAudioContext();
+    if (ctx.state === 'suspended') await ctx.resume();
+    if (!window.Hls) throw new Error('hls.js не загружен');
+
+    installMuteGuard();           // <-- ДО создания деков
+
+    deckA = await makeDeck('A');
+    deckB = await makeDeck('B');
+
+    const curId = getCurrentTrackId();
+    if (!curId) throw new Error('не удалось определить ID текущего трека');
+    await loadIntoDeck(deckA, curId);
+
+    sweepMute();                  // ещё одна зачистка на всякий случай
+    hardSetGain(deckA.gain, 1);
+    await deckA.audio.play();
+    activeDeck = 'A';
+    await prepareNextCrossfade();
+    console.log('[DualDeck] started on track', curId);
+  }
+
+  function setCrossfadeSeconds(s) { crossfadeSec = Math.max(0.5, Number(s) || 6); }
+
+  function stop() {
+    running = false;
+    window.__SCN_DUAL_DECK_ACTIVE__ = false;  // <-- ДОБАВИТЬ в начале
+    if (crossfadeTimer) { clearTimeout(crossfadeTimer); crossfadeTimer = null; }
+    [deckA, deckB].forEach(d => { try { d && d.audio.pause(); } catch (e) {} });
+    // Возвращаем звук нативному плееру
+    try {
+      document.querySelectorAll('audio, video').forEach(el => {
+        if (isOurElement(el)) return;
+        try { el.muted = false; } catch (e) {}
+      });
+    } catch (e) {}
+  }
+
+  return {
+    start, stop, setCrossfadeSeconds,
+    _debug: () => ({
+      running,
+      activeDeck,
+      clientId: getClientId(),
+      deckA: deckA && { trackId: deckA.trackId, gain: deckA.gain.gain.value, t: deckA.audio.currentTime, d: deckA.audio.duration, paused: deckA.audio.paused },
+      deckB: deckB && { trackId: deckB.trackId, gain: deckB.gain.gain.value, t: deckB.audio.currentTime, d: deckB.audio.duration, paused: deckB.audio.paused },
+      crossfadeSec,
+    }),
+  };
+})();
   function applyEq() {
     var c = audio.chain, ctx = audio.ctx;
     if (!c || !ctx) return;
@@ -220,11 +636,16 @@
     } catch (e) { }
   }
 
+  function gainNode() {
+    var c = audio.chain;
+    return c ? (c.nativeGain || c.master) : null;
+  }
+
   function setMaster(value, seconds) {
-    var c = audio.chain, ctx = audio.ctx;
-    if (!c || !ctx) return;
+    var c = audio.chain, ctx = audio.ctx, node = gainNode();
+    if (!c || !ctx || !node) return;
     try {
-      var g = c.master.gain, t = ctx.currentTime;
+      var g = node.gain, t = ctx.currentTime;
       var target = Math.max(0.0001, Math.min(1, value));
       g.cancelScheduledValues(t);
       g.setValueAtTime(Math.max(0.0001, Math.min(1, g.value)), t);
@@ -236,10 +657,10 @@
   /* Equal-power (cosine) fade used for the end-of-track transition. A linear
      ramp sounds like a dip in the middle; this keeps perceived loudness steady. */
   function fadeMaster(value, seconds) {
-    var c = audio.chain, ctx = audio.ctx;
-    if (!c || !ctx) return;
+    var c = audio.chain, ctx = audio.ctx, node = gainNode();
+    if (!c || !ctx || !node) return;
     try {
-      var g = c.master.gain, t = ctx.currentTime;
+      var g = node.gain, t = ctx.currentTime;
       var from = Math.max(0.0001, Math.min(1, g.value));
       var target = Math.max(0.0001, Math.min(1, value));
       g.cancelScheduledValues(t);
@@ -254,6 +675,337 @@
       catch (e) { g.setValueAtTime(from, t); g.linearRampToValueAtTime(target, t + seconds); }
     } catch (e) { }
   }
+
+  /* ============================================================
+     TWO-DECK CROSSFADE — the next track is resolved ahead of time,
+     streamed through hls.js into a hidden <audio> deck and mixed
+     with the native one, so both tracks really overlap.
+     ============================================================ */
+  var xf = {
+    deck: null, hls: null, src: null, gain: null,
+    next: null, forHref: '', ready: false, loading: false,
+    active: false, phase: '', startedAt: 0, lastSeek: 0, overlap: 0,
+    clientId: '', error: '', lastKey: ''
+  };
+
+  function scnCurrentHref() {
+    var a = document.querySelector('.playbackSoundBadge__titleLink');
+    var href = a ? (a.getAttribute('href') || '') : '';
+    if (!href) return '';
+    try { return new URL(href, location.href).href; } catch (e) { return href; }
+  }
+
+  function scnClientId() {
+    if (xf.clientId) return xf.clientId;
+    try {
+      var h = window.__sc_hydration;
+      if (h && h.length) {
+        for (var i = 0; i < h.length; i++) {
+          if (h[i] && h[i].hydratable === 'apiClient' && h[i].data && h[i].data.id) {
+            xf.clientId = h[i].data.id;
+            return xf.clientId;
+          }
+        }
+      }
+    } catch (e) { }
+    try {
+      var list = performance.getEntriesByType('resource');
+      for (var k = list.length - 1; k >= 0; k--) {
+        var m = /[?&]client_id=([A-Za-z0-9_-]+)/.exec(list[k].name || '');
+        if (m) { xf.clientId = m[1]; break; }
+      }
+    } catch (e) { }
+    return xf.clientId;
+  }
+
+  function scnApi(path) {
+    var cid = scnClientId();
+    if (!cid) return Promise.reject(new Error('no-client-id'));
+    var sep = path.indexOf('?') >= 0 ? '&' : '?';
+    return fetch('https://api-v2.soundcloud.com' + path + sep + 'client_id=' + encodeURIComponent(cid), { credentials: 'omit' })
+      .then(function (r) { if (!r.ok) throw new Error('http-' + r.status); return r.json(); });
+  }
+
+  function scnAnonId() {
+    if (xf.anon) return xf.anon;
+    for (var i = netLog.length - 1; i >= 0; i--) {
+      var m = /[?&]anon_user_id=(\d+)/.exec(netLog[i] || '');
+      if (m) { xf.anon = m[1]; break; }
+    }
+    return xf.anon;
+  }
+
+  /* The player builds its queue from its own /related request, which carries
+     the anonymous user id and cookies. Reuse that exact call so the track we
+     buffer is the same one the native player will advance to. */
+  function scnRelated(id) {
+    var needle = '/tracks/' + id + '/related';
+    for (var i = netLog.length - 1; i >= 0; i--) {
+      var u = netLog[i] || '';
+      if (u.indexOf(needle) >= 0 && u.indexOf('limit=10') >= 0) {
+        return fetch(u, { credentials: 'include' })
+          .then(function (r) { if (!r.ok) throw new Error('http-' + r.status); return r.json(); });
+      }
+    }
+    var cid = scnClientId();
+    var q = 'https://api-v2.soundcloud.com' + needle +
+      '?limit=10&offset=0&linked_partitioning=1&app_locale=en&client_id=' + encodeURIComponent(cid);
+    var anon = scnAnonId();
+    if (anon) q += '&anon_user_id=' + anon;
+    return fetch(q, { credentials: 'include' })
+      .then(function (r) { if (!r.ok) throw new Error('http-' + r.status); return r.json(); });
+  }
+
+  function scnStreamUrl(track) {
+    var trs = (track && track.media && track.media.transcodings) || [];
+    var pick = null, i;
+    for (i = 0; i < trs.length; i++) {
+      if (trs[i] && trs[i].preset === 'aac_160k' && trs[i].format && trs[i].format.protocol === 'hls') { pick = trs[i]; break; }
+    }
+    if (!pick) {
+      for (i = 0; i < trs.length; i++) {
+        if (trs[i] && trs[i].format && trs[i].format.protocol === 'hls') { pick = trs[i]; break; }
+      }
+    }
+    if (!pick) return Promise.reject(new Error('no-hls'));
+    var cid = scnClientId();
+    var u = pick.url + (pick.url.indexOf('?') >= 0 ? '&' : '?') + 'client_id=' + encodeURIComponent(cid);
+    if (track.track_authorization) u += '&track_authorization=' + encodeURIComponent(track.track_authorization);
+    return fetch(u, { credentials: 'omit' })
+      .then(function (r) { if (!r.ok) throw new Error('http-' + r.status); return r.json(); })
+      .then(function (j) { if (!j || !j.url) throw new Error('no-url'); return j.url; });
+  }
+
+  function scnEnsureDeck() {
+    if (xf.deck) return xf.deck;
+    var el = document.createElement('audio');
+    el.id = 'scn-deck-b';
+    el.preload = 'auto';
+    el.setAttribute('aria-hidden', 'true');
+    el.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-20px;bottom:-20px;';
+    (document.body || document.documentElement).appendChild(el);
+    el.addEventListener('canplay', function () { if (xf.next && xf.deck === el) xf.ready = true; });
+    el.addEventListener('playing', function () { if (xf.active) xf.ready = true; });
+    el.addEventListener('error', function () { xf.error = 'media-error'; });
+    xf.deck = el;
+    return el;
+  }
+
+  function scnWireDeck() {
+    var ctx = audio.ctx, chain = audio.chain;
+    if (!ctx || !chain || !xf.deck || xf.gain) return !!xf.gain;
+    try {
+      xf.src = ctx.createMediaElementSource(xf.deck);
+      xf.gain = ctx.createGain();
+      xf.gain.gain.value = 0.0001;
+      xf.src.connect(xf.gain);
+      xf.gain.connect(chain.low);
+      audio.deckGain = xf.gain;
+      return true;
+    } catch (e) { xf.error = 'deck-graph'; xf.gain = null; xf.src = null; return false; }
+  }
+
+  function fadeDeck(value, seconds) {
+    var ctx = audio.ctx;
+    if (!ctx || !xf.gain) return;
+    try {
+      var g = xf.gain.gain, t = ctx.currentTime;
+      var from = Math.max(0.0001, Math.min(1, g.value));
+      var target = Math.max(0.0001, Math.min(1, value));
+      g.cancelScheduledValues(t);
+      if (seconds <= 0) { g.setValueAtTime(target, t); return; }
+      var n = 48, curve = new Float32Array(n);
+      for (var i = 0; i < n; i++) {
+        var x = i / (n - 1);
+        var s = (1 - Math.cos(Math.PI * x)) / 2;
+        curve[i] = Math.max(0.0001, from + (target - from) * s);
+      }
+      try { g.setValueCurveAtTime(curve, t, seconds); }
+      catch (e) { g.setValueAtTime(from, t); g.linearRampToValueAtTime(target, t + seconds); }
+    } catch (e) { }
+  }
+
+  function scnHlsLoad(url) {
+    var el = scnEnsureDeck();
+    if (!window.Hls || !window.Hls.isSupported || !window.Hls.isSupported()) { xf.error = 'hls-unsupported'; return false; }
+    try {
+      if (!xf.hls) {
+        xf.hls = new window.Hls({
+          enableWorker: false,
+          lowLatencyMode: false,
+          backBufferLength: 20,
+          maxBufferLength: 30,
+          manifestLoadingTimeOut: 12000,
+          fragLoadingTimeOut: 20000
+        });
+        xf.hls.attachMedia(el);
+        xf.hls.on(window.Hls.Events.ERROR, function (ev, data) {
+          if (data && data.fatal) xf.error = 'hls-' + (data.type || 'error');
+        });
+      }
+      xf.ready = false;
+      xf.hls.loadSource(url);
+      return true;
+    } catch (e) { xf.error = 'hls-load'; return false; }
+  }
+
+  /* Resolve the track that SoundCloud itself will play next and buffer it. */
+  function scnPrepareNext() {
+    if (!audioCfg.xfade || audioCfg.fadeIn <= 0 || audioCfg.fadeOut <= 0) return;
+    var href = scnCurrentHref();
+    if (!href || xf.forHref === href) return;
+    xf.forHref = href;
+    xf.next = null;
+    xf.ready = false;
+    xf.loading = true;
+    xf.error = '';
+    scnApi('/resolve?url=' + encodeURIComponent(href))
+      .then(function (cur) {
+        if (!cur || !cur.id) throw new Error('no-track');
+        xf.curId = cur.id;
+        return scnRelated(cur.id);
+      })
+      .then(function (r) {
+        var nx = r && r.collection && r.collection[0];
+        if (!nx) throw new Error('no-next');
+        xf.next = {
+          id: nx.id,
+          permalink: nx.permalink_url || '',
+          title: nx.title || '',
+          artist: (nx.user && nx.user.username) || ''
+        };
+        return scnStreamUrl(nx);
+      })
+      .then(function (url) {
+        if (!url || xf.forHref !== href) return;
+        scnHlsLoad(url);
+      })
+      .then(null, function (e) { xf.error = String((e && e.message) || e); })
+      .then(function () { xf.loading = false; });
+  }
+
+  function scnKeyIsNext(key) {
+    if (!xf.next) return false;
+    var href = String(key || '').split('|')[0];
+    var want = xf.next.permalink || '';
+    try { href = new URL(href, location.href).pathname.replace(/\/$/, ''); } catch (e) { }
+    try { want = new URL(want, location.href).pathname.replace(/\/$/, ''); } catch (e) { }
+    return !!href && !!want && (href === want || href.indexOf(want) >= 0 || want.indexOf(href) >= 0);
+  }
+
+  function scnStartXFade(remain, key) {
+    var deck = scnEnsureDeck();
+    if (!deck || !xf.next || !xf.ready) return false;
+    scnWireDeck();
+    if (!xf.gain) return false;
+    var D = Math.min(audioCfg.fadeOut, audioCfg.fadeIn);
+    if (D <= 0) return false;
+    try {
+      deck.pause();
+      deck.currentTime = 0;
+    } catch (e) { }
+    fadeDeck(0.0001, 0);
+    var pr = null;
+    try { pr = deck.play(); } catch (e) { pr = null; }
+    if (pr && pr['catch']) pr['catch'](function () { xf.error = 'play-blocked'; });
+    fadeDeck(1, D);
+    fadeMaster(0.0001, Math.max(0.35, Math.min(D, remain - 0.1)));
+    xf.active = true;
+    xf.phase = 'in';
+    xf.startedAt = Date.now();
+    xf.lastSeek = 0;
+    xf.overlap = D;
+    audio.inXFade = true;
+    xf.lastKey = key || '';
+    return true;
+  }
+
+  function scnDeckPlaying() {
+    try { return !!xf.deck && !xf.deck.paused && xf.deck.currentTime > 0; } catch (e) { return false; }
+  }
+
+  function scnStopDeck() {
+    try { if (xf.deck) xf.deck.pause(); } catch (e) { }
+    fadeDeck(0.0001, 0);
+  }
+
+  function scnHandoffTick() {
+    var deck = xf.deck, nm = nativeMedia(), now = Date.now();
+    if (!deck) { scnAbortXFade(); return; }
+    if (!scnDeckPlaying()) { scnFinishXFade(); return; }
+    var target = 0;
+    try { target = deck.currentTime || 0; } catch (e) { target = 0; }
+    if (nm) {
+      var cur = 0;
+      try { cur = nm.currentTime || 0; } catch (e) { cur = 0; }
+      try { if (nm.paused) { var p = nm.play(); if (p && p['catch']) p['catch'](function () { }); } } catch (e) { }
+      if (Math.abs(cur - target) < 0.85) {
+        fadeMaster(1, 0.4);
+        fadeDeck(0.0001, 0.4);
+        xf.phase = 'out';
+        xf.startedAt = now;
+        return;
+      }
+      if (now - xf.lastSeek > 420) {
+        xf.lastSeek = now;
+        try { nm.currentTime = target; } catch (e) { }
+      }
+    }
+    if (now - xf.startedAt > 14000) scnFinishXFade();
+  }
+
+  function scnFinishXFade() {
+    // native could not be lined up: fade it in and drop the deck
+    scnStopDeck();
+    xf.active = false;
+    xf.phase = '';
+    audio.inXFade = false;
+    fadeMaster(1, 0.35);
+  }
+
+  function scnAbortXFade() {
+    scnStopDeck();
+    xf.active = false;
+    xf.phase = '';
+    audio.inXFade = false;
+    fadeMaster(1, 0.25);
+  }
+
+  function scnEndXFade() {
+    scnStopDeck();
+    xf.active = false;
+    xf.phase = '';
+    audio.inXFade = false;
+    fadeMaster(1, 0.08);
+    xf.forHref = '';
+    scnPrepareNext();
+  }
+
+  window.__SCN_XF__ = function () {
+    return {
+      active: xf.active, phase: xf.phase, ready: xf.ready, loading: xf.loading,
+      error: xf.error, next: xf.next ? xf.next.permalink : '',
+      current: scnCurrentHref(), preparedFor: xf.forHref, curId: xf.curId || 0,
+      anon: xf.anon || '',
+      deckTime: xf.deck ? +(+xf.deck.currentTime).toFixed(2) : null,
+      deckPaused: xf.deck ? xf.deck.paused : null,
+      nativeGain: gainNode() ? +gainNode().gain.value.toFixed(3) : null,
+      deckGain: xf.gain ? +xf.gain.gain.value.toFixed(3) : null,
+      clientId: !!scnClientId(), hls: !!(window.Hls && window.Hls.isSupported && window.Hls.isSupported())
+    };
+  };
+  window.__SCN_NEXT_INFO__ = function () { return xf.next; };
+  window.__SCN_MEDIA__ = function () {
+    var el = nativeMedia();
+    if (!el) return null;
+    return {
+      dur: isFinite(el.duration) ? +el.duration.toFixed(1) : null,
+      now: isFinite(el.currentTime) ? +el.currentTime.toFixed(2) : null,
+      paused: !!el.paused,
+      ready: el.readyState,
+      src: (el.currentSrc || el.src || '').slice(0, 60)
+    };
+  };
 
   function progress() {
     if (audio.simRemain >= 0) return { now: 0, max: audio.simRemain, remain: audio.simRemain };
@@ -281,38 +1033,83 @@
   }
 
   function tickAudio(playing) {
+    if (window.__SCN_DUAL_DECK_ACTIVE__) return;   // <-- ДОБАВИТЬ
     var key = trackKey();
+
     if (key && audio.lastKey && key !== audio.lastKey) {
-      // a new track is playing: fade it in (this also covers a natural track end)
+      // the player moved to another track
+      var wasXf = xf.active;
       audio.lastKey = key;
       audio.fadeOut = false;
       audio.advancing = false;
       audio.fadeAt = 0;
-      if (audioCfg.fadeIn > 0) {
-        setMaster(0.0001, 0);
-        fadeMaster(1, audioCfg.fadeIn);
-      } else {
-        setMaster(1, 0.12);
+      if (wasXf) {
+        if (scnKeyIsNext(key)) {
+          // the second deck already carries this track: line the native
+          // player up with it and blend back once both positions agree
+          xf.phase = 'handoff';
+          xf.startedAt = Date.now();
+          xf.lastSeek = 0;
+        } else {
+          scnAbortXFade();
+        }
       }
+      if (!xf.active) {
+        if (audioCfg.fadeIn > 0) {
+          setMaster(0.0001, 0);
+          fadeMaster(1, audioCfg.fadeIn);
+        } else {
+          setMaster(1, 0.12);
+        }
+      }
+      xf.forHref = '';
+      scnPrepareNext();
       return;
     }
     if (key) audio.lastKey = key;
     if (!audio.chain) return;
+
+    if (!playing) {
+      if (xf.active) scnAbortXFade();
+      if (audio.fadeOut) { audio.fadeOut = false; audio.advancing = false; setMaster(1, 0.05); }
+      return;
+    }
+
+    /* --- crossfade state machine --- */
+    if (xf.active) {
+      if (xf.phase === 'handoff') { scnHandoffTick(); return; }
+      if (xf.phase === 'out') {
+        if (Date.now() - xf.startedAt > 480) scnEndXFade();
+        return;
+      }
+      if (xf.phase === 'in') {
+        var pc = progress();
+        var Dc = Math.min(audioCfg.fadeOut, audioCfg.fadeIn);
+        // listener seeked back out of the transition — drop the deck
+        if (pc && pc.remain > Dc + 2.5) scnAbortXFade();
+        return;
+      }
+      return;
+    }
 
     var outSec = audioCfg.fadeOut > 0 ? audioCfg.fadeOut : 0;
     if (outSec <= 0) {
       if (audio.fadeOut) { audio.fadeOut = false; audio.advancing = false; setMaster(1, 0.2); }
       return;
     }
-    if (!playing) {
-      // paused or stopped mid-fade: give the next resume full volume again
-      if (audio.fadeOut) { audio.fadeOut = false; audio.advancing = false; setMaster(1, 0.05); }
-      return;
-    }
+
+    scnPrepareNext();
 
     var p = progress();
     if (!p) return;
     var remain = p.remain;
+
+    // true crossfade: start the next deck so both tracks overlap
+    var inSec = audioCfg.fadeIn > 0 ? audioCfg.fadeIn : 0;
+    var D = Math.min(outSec, inSec);
+    if (audioCfg.xfade && D > 0 && !audio.fadeOut && xf.ready && xf.next && canNext() && remain <= D && remain > 0.4) {
+      if (scnStartXFade(remain, key)) return;
+    }
 
     if (audio.advancing && p.now < 1.5) {
       // repeat-one restarts the same track, so the key does not change
@@ -586,6 +1383,8 @@
     });
     drawEqGraph();
     drawFadeGraph();
+    var xcb = wrap.querySelector('input[data-toggle="xfade"]');
+    if (xcb) xcb.checked = !!audioCfg.xfade;
   }
 
   /* ---------- graphs inside the settings panel ---------- */
@@ -678,11 +1477,8 @@
     if (!s) return;
     var g = s.g, w = s.w, h = s.h, i;
     var out = audioCfg.fadeOut, inn = audioCfg.fadeIn;
+    var both = !!audioCfg.xfade && out > 0 && inn > 0;
     var pad = 6;
-    var total = Math.max(1, out + 0.9 + inn);
-    var xOut = out / total * w;
-    var xGap = 0.9 / total * w;
-    var xIn = inn / total * w;
 
     g.strokeStyle = 'rgba(170, 130, 255, .12)';
     g.lineWidth = 1;
@@ -718,20 +1514,48 @@
       g.shadowBlur = 0;
     }
 
-    if (out > 0) curve(0, xOut, false, 'rgba(255, 61, 159, 1)', .55);
-    else curve(0, 0.001, false, 'rgba(255, 61, 159, 1)', .55);
-    if (inn > 0) curve(xOut + xGap, xOut + xGap + xIn, true, 'rgba(150, 110, 255, 1)', .55);
-    else curve(w - 0.001, w, true, 'rgba(150, 110, 255, 1)', .55);
+    if (both) {
+      // true overlap: both tracks share one window, the louder one wins
+      var ol = g.createLinearGradient(0, 0, w, 0);
+      ol.addColorStop(0, 'rgba(255, 61, 159, .10)');
+      ol.addColorStop(1, 'rgba(150, 110, 255, .10)');
+      g.fillStyle = ol;
+      g.fillRect(0, pad, w, h - pad * 2);
+      curve(0, w, false, 'rgba(255, 61, 159, 1)', .55);
+      curve(0, w, true, 'rgba(150, 110, 255, 1)', .55);
+      g.strokeStyle = 'rgba(255, 255, 255, .30)';
+      g.lineWidth = 1;
+      g.setLineDash([2, 4]);
+      g.beginPath();
+      g.moveTo(Math.round(w / 2) + .5, pad);
+      g.lineTo(Math.round(w / 2) + .5, h - pad);
+      g.stroke();
+      g.setLineDash([]);
+      g.fillStyle = 'rgba(255, 255, 255, .6)';
+      g.font = '9px Inter, Segoe UI, sans-serif';
+      g.textAlign = 'center';
+      g.fillText(String(Math.min(out, inn)) + ' ' + t('secSuffix').replace(/^\s+/, ''), w / 2, h - 3);
+      g.textAlign = 'left';
+    } else {
+      var total = Math.max(1, out + 0.9 + inn);
+      var xOut = out / total * w;
+      var xGap = 0.9 / total * w;
+      var xIn = inn / total * w;
+      if (out > 0) curve(0, xOut, false, 'rgba(255, 61, 159, 1)', .55);
+      else curve(0, 0.001, false, 'rgba(255, 61, 159, 1)', .55);
+      if (inn > 0) curve(xOut + xGap, xOut + xGap + xIn, true, 'rgba(150, 110, 255, 1)', .55);
+      else curve(w - 0.001, w, true, 'rgba(150, 110, 255, 1)', .55);
 
-    // silent gap between the two tracks
-    g.strokeStyle = 'rgba(170, 130, 255, .35)';
-    g.lineWidth = 1;
-    g.setLineDash([3, 4]);
-    g.beginPath();
-    g.moveTo(xOut, pad + (h - pad * 2));
-    g.lineTo(xOut + xGap, pad + (h - pad * 2));
-    g.stroke();
-    g.setLineDash([]);
+      // silent gap between the two tracks
+      g.strokeStyle = 'rgba(170, 130, 255, .35)';
+      g.lineWidth = 1;
+      g.setLineDash([3, 4]);
+      g.beginPath();
+      g.moveTo(xOut, pad + (h - pad * 2));
+      g.lineTo(xOut + xGap, pad + (h - pad * 2));
+      g.stroke();
+      g.setLineDash([]);
+    }
   }
 
   function settingsMarkup() {
@@ -760,6 +1584,7 @@
           '</div>' +
           '<div class="scn-band scn-band--fade"><label>' + t('fadeOutLabel') + '</label><input type="range" min="0" max="12" step="1" data-band="fadeOut"><b data-val="fadeOut">' + t('off') + '</b></div>' +
           '<div class="scn-band scn-band--fade"><label>' + t('fadeInLabel') + '</label><input type="range" min="0" max="12" step="1" data-band="fadeIn"><b data-val="fadeIn">' + t('off') + '</b></div>' +
+          '<label class="scn-switch"><input type="checkbox" data-toggle="xfade"><span class="scn-switch__ui"><i></i></span><span class="scn-switch__txt"><b>' + t('xfadeLabel') + '</b><em>' + t('xfadeSub') + '</em></span></label>' +
           '<p class="scn-hint">' + t('hint') + '</p>' +
           '<p class="scn-hint scn-hint--dim">' + t('hint2') + '</p>' +
           '<div class="scn-lang"><span>' + t('langLabel') + '</span>' +
@@ -787,11 +1612,26 @@
       audioCfg.treble = 0;
       audioCfg.fadeOut = 0;
       audioCfg.fadeIn = 0;
+      audioCfg.xfade = true;
+      if (xf.active) scnAbortXFade();
       saveAudioCfg();
       applyEq();
       audio.fadeOut = false;
       audio.advancing = false;
       setMaster(1, 0.2);
+      syncSettings();
+    });
+
+    var toggle = wrap.querySelector('input[data-toggle="xfade"]');
+    if (toggle) toggle.addEventListener('change', function () {
+      audioCfg.xfade = !!toggle.checked;
+      saveAudioCfg();
+      if (!audioCfg.xfade) {
+        if (xf.active) scnAbortXFade();
+      } else {
+        xf.forHref = '';
+        scnPrepareNext();
+      }
       syncSettings();
     });
 
@@ -1477,7 +2317,7 @@
   setInterval(tickStats, 1000);
   // the transition needs a finer clock than the 800 ms UI tick
   setInterval(function () {
-    if (audio.chain && (audioCfg.fadeOut > 0 || audioCfg.fadeIn > 0)) {
+    if (audio.chain && (audioCfg.fadeOut > 0 || audioCfg.fadeIn > 0 || xf.active)) {
       try { tickAudio(isPlaying()); } catch (e) { }
     }
   }, 150);
@@ -1489,4 +2329,47 @@
 
   /* expose for host-side re-application */
   window.__SCN_TICK__ = tick;
+/* ---------- DUAL_DECK boot & debug ---------- */
+
+window.DUAL_DECK = DUAL_DECK;
+
+window.__SCN_DD_START__ = function () {
+  console.log('[DualDeck] manual start');
+  return DUAL_DECK.start().catch(function (err) {
+    DUAL_DECK.stop(); 
+    console.error('[DualDeck] manual start failed:', (err && err.message) || err);
+    throw err;
+  });
+};
+window.__SCN_DD_STOP__ = function () {
+  console.log('[DualDeck] manual stop');
+  DUAL_DECK.stop();
+};
+
+document.addEventListener('click', function bootDualDeck() {
+  var dbg;
+  try { dbg = DUAL_DECK._debug(); } catch (err) {
+    console.warn('[DualDeck] _debug failed:', err);
+    return;
+  }
+  if (dbg.running) return;
+  console.log('[DualDeck] click detected, starting...');
+  DUAL_DECK.start().catch(function (err) {
+    console.error('[DualDeck] boot failed:', (err && err.message) || err);
+  });
+}, false);
+
+document.addEventListener('keydown', function (e) {
+  if (e.shiftKey && (e.key === 'D' || e.key === 'd')) {
+    e.preventDefault();
+    var dbg = DUAL_DECK._debug();
+    if (dbg.running) DUAL_DECK.stop();
+    else DUAL_DECK.start().catch(function (err) {
+      console.error('[DualDeck] hotkey start failed:', (err && err.message) || err);
+    });
+  }
+}, false);
+
+console.log('[DualDeck] module ready, use __SCN_DD_START__() or Shift+D');
 })();
+

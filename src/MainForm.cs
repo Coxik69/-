@@ -42,6 +42,7 @@ namespace SoundCloudNeon
         readonly System.Collections.Generic.List<string> authMessages = new System.Collections.Generic.List<string>();
         string cssText = "";
         string jsText = "";
+        string hlsText = "";
         string scriptId;
 
         public MainForm(bool auto, string url, bool noPlay, string profile, string authProbeMode, bool fullProbe = false, bool settingsProbe = false, bool barProbe = false, bool statsProbe = false, bool audioTest = false)
@@ -237,6 +238,11 @@ namespace SoundCloudNeon
             if (e.KeyCode == Keys.F5) { core.Reload(); e.Handled = true; }
             else if (e.Control && e.Shift && e.KeyCode == Keys.R) { LoadThemeFiles(); RegisterInjectionAsync(core).ContinueWith(delegate { core.Reload(); }); e.Handled = true; }
             else if (e.Control && e.Alt && e.KeyCode == Keys.D) { DumpDiagnosticsAsync(); e.Handled = true; }
+            else if (e.KeyCode == Keys.F12 || (e.Control && e.Shift && e.KeyCode == Keys.I))
+{
+    try { core.OpenDevToolsWindow(); } catch { }
+    e.Handled = true;
+}
             else if (e.KeyCode == Keys.F11) { ToggleFullScreen(); e.Handled = true; }
             else if (e.Alt && e.KeyCode == Keys.Home) { GoHome(); e.Handled = true; }
         }
@@ -267,6 +273,8 @@ namespace SoundCloudNeon
                         .Select(File.ReadAllText));
                     var jsPath = Path.Combine(assetsDir, "theme.js");
                     jsText = File.Exists(jsPath) ? File.ReadAllText(jsPath) : "";
+                    var hlsPath = Path.Combine(assetsDir, "hls.light.min.js");
+                    hlsText = File.Exists(hlsPath) ? File.ReadAllText(hlsPath) : "";
                 }
                 else
                 {
@@ -310,6 +318,7 @@ namespace SoundCloudNeon
             st.IsPinchZoomEnabled = false;
             st.IsZoomControlEnabled = false;
             st.AreBrowserAcceleratorKeysEnabled = true;
+            st.AreDevToolsEnabled = true;  
             st.IsPasswordAutosaveEnabled = true;
             st.IsGeneralAutofillEnabled = true;
             st.IsWebMessageEnabled = true;
@@ -578,6 +587,12 @@ namespace SoundCloudNeon
             sb.Append("if(!has){document.adoptedStyleSheets=a.concat([s]);}}catch(e){console.error('[SCN css]',e);}}");
             sb.Append("__apply();document.addEventListener('DOMContentLoaded',__apply);");
             sb.Append("setTimeout(__apply,60);setTimeout(__apply,700);\n");
+            if (!string.IsNullOrEmpty(hlsText))
+            {
+                sb.Append("try{\n");
+                sb.Append(hlsText);
+                sb.Append("\n}catch(e){console.error('[SCN hls]',e);}\n");
+            }
             sb.Append(jsText);
             sb.Append("\n}catch(e){console.error('[SCN]',e);}})();");
             return sb.ToString();
@@ -985,23 +1000,55 @@ namespace SoundCloudNeon
             var log = new StringBuilder();
             try
             {
-                var armed = await web.CoreWebView2.ExecuteScriptAsync(
-                    "(function(){try{var c=window.__SCN_AUDIO_CFG__;if(!c)return 'no-cfg';c.fadeOut=6;c.fadeIn=4;window.__SCN_APPLY_AUDIO__();" +
-                    "var l=document.querySelector('.playbackSoundBadge__titleLink');" +
-                    "window.__SCN_SIM_REMAIN__(6);window.__SCN_TICK__();" +
-                    "return JSON.stringify({before:l?l.getAttribute('href'):'',out:c.fadeOut,inn:c.fadeIn});}catch(e){return 'ERR '+e;}})()");
-                log.AppendLine("armed: " + armed);
-                await Task.Delay(2500);
-                var mid = await web.CoreWebView2.ExecuteScriptAsync(
-                    "(function(){var a=window.__SCN_AUDIO__;return JSON.stringify({gain:(a&&a.chain)?+a.chain.master.gain.value.toFixed(3):null,fadeOut:a?!!a.fadeOut:null,playing:window.__SCN_IS_PLAYING__()});})()");
-                log.AppendLine("after fade: " + mid);
-
                 await web.CoreWebView2.ExecuteScriptAsync(
-                    "(function(){try{window.__SCN_SIM_REMAIN__(0.3);window.__SCN_TICK__();window.__SCN_SIM_REMAIN__(-1);}catch(e){}return 1;})()");
-                await Task.Delay(3500);
-                var after = await web.CoreWebView2.ExecuteScriptAsync(
-                    "(function(){var a=window.__SCN_AUDIO__,l=document.querySelector('.playbackSoundBadge__titleLink');return JSON.stringify({gain:(a&&a.chain)?+a.chain.master.gain.value.toFixed(3):null,link:l?l.getAttribute('href'):'',advancing:a?!!a.advancing:null});})()");
-                log.AppendLine("after next: " + after);
+                    "(function(){try{var c=window.__SCN_AUDIO_CFG__;if(!c)return 'no-cfg';" +
+                    "c.fadeOut=6;c.fadeIn=6;c.xfade=true;window.__SCN_APPLY_AUDIO__();" +
+                    "return JSON.stringify({out:c.fadeOut,inn:c.fadeIn,xf:c.xfade});}catch(e){return 'ERR '+e;}})()");
+
+                // make sure the native player is actually running
+                await web.CoreWebView2.ExecuteScriptAsync(
+                    "(function(){try{if(!window.__SCN_IS_PLAYING__||!window.__SCN_IS_PLAYING__()){var b=document.querySelector('.playControls__play');if(b)b.click();}}catch(e){}return 1;})()");
+                await Task.Delay(2500);
+                // wait for the next track to be resolved and buffered on deck B
+                for (int i = 0; i < 40; i++)
+                {
+                    var st = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
+                        "(function(){try{return JSON.stringify(window.__SCN_XF__?window.__SCN_XF__():null);}catch(e){return 'null';}})()"));
+                    if (st != null && st.Contains("\"ready\":true")) break;
+                    await Task.Delay(500);
+                }
+                var prep = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
+                    "(function(){return JSON.stringify(window.__SCN_XF__());})()"));
+                log.AppendLine("prepared: " + prep);
+                var media = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
+                    "(function(){return JSON.stringify(window.__SCN_MEDIA__());})()"));
+                log.AppendLine("native media: " + media);
+
+                // start the crossfade six seconds before the end
+                await web.CoreWebView2.ExecuteScriptAsync(
+                    "(function(){try{window.__SCN_SIM_REMAIN__(5.6);window.__SCN_TICK__();}catch(e){}return 1;})()");
+                await Task.Delay(1400);
+                var overlap = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
+                    "(function(){try{return JSON.stringify(window.__SCN_XF__());}catch(e){return 'null';}} )()"));
+                log.AppendLine("overlap: " + overlap);
+
+                // emulate the real end of the track: the player advances itself
+                await web.CoreWebView2.ExecuteScriptAsync(
+                    "(function(){try{window.__SCN_SIM_REMAIN__(-1);var b=document.querySelector('.playControls__next');if(b)b.click();}catch(e){}return 1;})()");
+                await Task.Delay(900);
+                var mid = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
+                    "(function(){return JSON.stringify(window.__SCN_XF__());})()"));
+                log.AppendLine("post-click: " + mid);
+                await Task.Delay(3000);
+                var after = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
+                    "(function(){var a=window.__SCN_AUDIO__,l=document.querySelector('.playbackSoundBadge__titleLink');" +
+                    "return JSON.stringify({xf:window.__SCN_XF__(),link:l?l.getAttribute('href'):''," +
+                    "gain:(a&&a.chain)?+ (a.chain.nativeGain||a.chain.master).gain.value.toFixed(3):null});})()"));
+                log.AppendLine("after handoff: " + after);
+
+                var net = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
+                    "(function(){try{var a=window.__SCN_NET__||[];return JSON.stringify(a.filter(function(u){return /station|next|related|tracks\\?ids|stream/i.test(u);}).slice(-25));}catch(e){return '[]';}})()"));
+                log.AppendLine("net: " + net);
             }
             catch (Exception ex) { log.AppendLine("ERR " + ex.Message); }
             File.WriteAllText(Path.Combine(outDir, "audiotest.txt"), log.ToString(), Encoding.UTF8);
@@ -1047,6 +1094,8 @@ namespace SoundCloudNeon
                     "r.playerFull=document.documentElement.classList.contains('scn-player-full');" +
                     "r.scnBtns=document.querySelectorAll('.scn-pbtn').length;" +
                     "r.settings=!!document.getElementById('scn-settings');" +
+                    "r.xf=window.__SCN_XF__?window.__SCN_XF__():null;" +
+                    "r.nativeMedia=window.__SCN_MEDIA__?window.__SCN_MEDIA__():null;" +
                     "r.playing=window.__SCN_IS_PLAYING__?window.__SCN_IS_PLAYING__():null;" +
                     "r.fadeCfg=window.__SCN_AUDIO_CFG__?{out:window.__SCN_AUDIO_CFG__.fadeOut,inn:window.__SCN_AUDIO_CFG__.fadeIn}:null;" +
                     "r.statsBtn=!!document.getElementById('scn-stats-link');" +
