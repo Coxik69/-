@@ -1168,7 +1168,9 @@ body:has(.webAuthContainerWrapper) .onetrust-pc-dark-filter { display: none !imp
 }
 .scn-expand { order: 9; }
 .scn-gear { order: 10; }
+.scn-lyrics-btn { order: 8; }
 .scn-expand svg { width: 15px; height: 15px; }
+.scn-lyrics-btn svg { width: 15px; height: 15px; }
 .scn-collapse, .scn-home { display: none; }
 
 /* ============================================================
@@ -1192,16 +1194,16 @@ html.scn-player-full .playControls__inner {
   width: 100% !important; height: 100% !important;
   margin: 0 !important; max-width: none !important;
   border: 0 !important; border-radius: 0 !important;
-  background: #07030f !important;
+  background: var(--scn-bg) !important;
   box-shadow: none !important;
   overflow: hidden !important;
 }
 html.scn-player-full .playControls__inner::before {
   content: '';
   position: absolute; inset: -12%; z-index: 0;
-  background-image: var(--scn-art, none);
-  background-size: cover; background-position: center;
-  filter: blur(80px) saturate(150%) brightness(.5);
+  background-image: var(--scn-photo, none), var(--scn-art, none);
+  background-size: cover, cover; background-position: center, center;
+  filter: blur(80px) saturate(150%) brightness(calc(1 - var(--scn-photo-dim, .55) * .35));
   transform: scale(1.15);
   opacity: .9;
   pointer-events: none;
@@ -1210,9 +1212,10 @@ html.scn-player-full .playControls__inner::after {
   content: '';
   position: absolute; inset: 0; z-index: 1;
   background:
-    radial-gradient(90% 80% at 50% 0%, rgba(var(--scn-pink-rgb), .20), transparent 62%),
-    radial-gradient(80% 90% at 50% 110%, rgba(120, 60, 255, .22), transparent 60%),
-    linear-gradient(180deg, rgba(5, 3, 10, .48), rgba(5, 3, 10, .92));
+    radial-gradient(90% 80% at 50% 0%, rgba(var(--scn-grad-a-rgb), .22), transparent 62%),
+    radial-gradient(80% 90% at 50% 110%, rgba(var(--scn-grad-b-rgb), .26), transparent 60%),
+    radial-gradient(60% 50% at 50% 50%, rgba(var(--scn-cyan-rgb), .06), transparent 70%),
+    linear-gradient(180deg, rgba(0, 0, 0, .30), rgba(0, 0, 0, .82));
   pointer-events: none;
 }
 html.scn-player-full .playControls__wrapper {
@@ -1321,6 +1324,7 @@ html.scn-player-full .playControls__volume {
 
 html.scn-player-full .scn-expand { display: none !important; }
 html.scn-player-full .scn-gear,
+html.scn-player-full .scn-lyrics-btn,
 html.scn-player-full .scn-collapse,
 html.scn-player-full .scn-home {
   position: fixed !important;
@@ -1335,6 +1339,7 @@ html.scn-player-full .scn-home {
 }
 html.scn-player-full .scn-collapse { right: 22px !important; }
 html.scn-player-full .scn-gear { right: 74px !important; }
+html.scn-player-full .scn-lyrics-btn { right: 126px !important; }
 html.scn-player-full .scn-home { left: 22px !important; }
 html.scn-player-full .scn-pbtn svg { width: 19px !important; height: 19px !important; }
 
@@ -1965,6 +1970,65 @@ html.scn-player-full .scn-viz {
 .scn-stats__body::-webkit-scrollbar { width: 8px; }
 .scn-stats__body::-webkit-scrollbar-thumb { background: rgba(var(--scn-line-rgb), .28); border-radius: 8px; }
 .scn-stats__foot { margin-top: 14px; }
+
+/* statistics as a tab inside the settings window */
+#scn-settings:has(.scn-tabpane[data-pane="stats"].m-on) .scn-settings__card {
+  width: min(780px, 100%);
+}
+.scn-stats__embed { display: flex; flex-direction: column; }
+.scn-stats__embed .scn-stats__body { overflow: visible; max-height: none; }
+.scn-stats__embed .scn-stats__foot { display: flex; justify-content: flex-end; margin-top: 10px; }
+.scn-stats__embed .scn-row-time { min-width: 44px; }
+.scn-stats__embed .scn-row-bar { flex-basis: 20%; }
+.scn-stats__embed .scn-cols { grid-template-columns: 1fr 1.2fr; }
+
+/* ============================================================
+   LYRICS
+   ============================================================ */
+.scn-lyrics {
+  position: fixed; inset: 0;
+  z-index: 2147483002;
+  display: none;
+  align-items: center; justify-content: center;
+  padding: 22px;
+  background: rgba(3, 2, 7, .8);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  pointer-events: auto;
+}
+.scn-lyrics.m-open { display: flex; }
+.scn-lyrics__card {
+  display: flex; flex-direction: column;
+  width: min(720px, 96vw);
+  max-height: min(860px, 92vh);
+  padding: 20px 20px 16px;
+  border-radius: 26px;
+  border: 1px solid rgba(var(--scn-line-rgb), .22);
+  background:
+    radial-gradient(110% 90% at 100% 0%, rgba(var(--scn-grad-b-rgb), .18), transparent 52%),
+    radial-gradient(110% 90% at 0% 100%, rgba(var(--scn-pink-rgb), .12), transparent 55%),
+    linear-gradient(180deg, rgba(24, 16, 40, .99), rgba(8, 5, 16, .995));
+  box-shadow:
+    0 50px 140px -50px rgba(var(--scn-pink-rgb), .7),
+    inset 0 1px 0 rgba(255, 255, 255, .06);
+  color: #f3eeff;
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+}
+.scn-lyrics__body { flex: 1 1 auto; min-height: 0; overflow: auto; padding-right: 6px; }
+.scn-lyrics__body::-webkit-scrollbar { width: 8px; }
+.scn-lyrics__body::-webkit-scrollbar-thumb { background: rgba(var(--scn-line-rgb), .28); border-radius: 8px; }
+.scn-lyrics__text {
+  white-space: pre-wrap;
+  font-size: 15px; line-height: 1.65;
+  color: #e8e2f9;
+}
+.scn-lyrics__state {
+  padding: 48px 12px;
+  text-align: center;
+  font-size: 14px; color: #9b93b5;
+}
+.scn-lyrics__foot { justify-content: flex-end; align-items: center; }
+.scn-lyrics__src { margin-right: auto; text-decoration: none; display: inline-flex; align-items: center; }
 
 .scn-cards {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));

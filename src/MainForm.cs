@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
@@ -18,6 +19,8 @@ namespace SoundCloudNeon
         const string START_URL = "https://soundcloud.com/discover";
 
         readonly WebView2 web = new WebView2();
+        Form lyricsHost;
+        WebView2 lyricsView;
         readonly TitleBar bar = new TitleBar();
         readonly string assetsDir;
         readonly string dataDir;
@@ -30,6 +33,7 @@ namespace SoundCloudNeon
         readonly bool settingsProbe;
         readonly bool barPinned;
         readonly bool statsProbe;
+        readonly bool lyricsProbe;
         readonly bool audioTest;
 
         const int BAR_FULL = 52;
@@ -41,7 +45,7 @@ namespace SoundCloudNeon
         string hlsText = "";
         string scriptId;
 
-        public MainForm(bool auto, string url, bool noPlay, string profile, string authProbeMode, bool fullProbe = false, bool settingsProbe = false, bool barProbe = false, bool statsProbe = false, bool audioTest = false)
+        public MainForm(bool auto, string url, bool noPlay, string profile, string authProbeMode, bool fullProbe = false, bool settingsProbe = false, bool barProbe = false, bool statsProbe = false, bool audioTest = false, bool lyricsProbe = false)
         {
             autoMode = auto;
             this.authProbeMode = authProbeMode;
@@ -52,6 +56,7 @@ namespace SoundCloudNeon
             this.barPinned = barProbe;
             this.statsProbe = statsProbe;
             this.audioTest = audioTest;
+            this.lyricsProbe = lyricsProbe;
 
             assetsDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets");
             dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SoundCloudNeon");
@@ -168,12 +173,26 @@ namespace SoundCloudNeon
             bar.Height = BAR_FULL;
         }
 
-        /// <summary>Home button in the title bar and Alt+Home both return to the discovery screen.</summary>
+        /// <summary>Home button in the title bar and Alt+Home both return to the discovery screen.
+        /// The click goes through the page's own router, so the audio element is never
+        /// recreated and the current track keeps playing.</summary>
         void GoHome()
         {
             var core = web.CoreWebView2;
             if (core == null) return;
-            try { core.Navigate("https://soundcloud.com/discover"); } catch { }
+            try
+            {
+                core.ExecuteScriptAsync(
+                    "(function(){try{var a=document.querySelector('a[href=\"/discover\"]');" +
+                    "if(a){a.click();return 1;}" +
+                    "history.pushState({}, '', '/discover');window.dispatchEvent(new PopStateEvent('popstate'));return 2;" +
+                    "}catch(e){return 0;}})()").ContinueWith(t =>
+                    {
+                        if (t.IsFaulted || t.Result != "0") return;
+                        try { core.Navigate("https://soundcloud.com/discover"); } catch { }
+                    }, TaskScheduler.FromCurrentSynchronizationContext());
+            }
+            catch { try { core.Navigate("https://soundcloud.com/discover"); } catch { } }
         }
 
         void ToggleMaximize()
@@ -208,18 +227,28 @@ namespace SoundCloudNeon
         }
 
         bool chromeHidden;
+        bool playerFull;
+
+        /// <summary>The window chrome is visible while browsing; it steps aside only for
+        /// F11 or a deliberately expanded player, which has its own close button.</summary>
+        void SyncChrome()
+        {
+            bool hidden = chromeHidden || playerFull;
+            if (bar.Visible == !hidden && Padding.All == (hidden ? 0 : RESIZE_GRIP)) return;
+            bar.Visible = !hidden;
+            Padding = hidden ? new Padding(0) : new Padding(RESIZE_GRIP);
+        }
+
         void ToggleFullScreen()
         {
             chromeHidden = !chromeHidden;
-            bar.Visible = !chromeHidden;
-            Padding = chromeHidden ? new Padding(0) : new Padding(RESIZE_GRIP);
+            SyncChrome();
         }
 
         void ToggleFullScreenTo(bool full)
         {
             chromeHidden = full;
-            bar.Visible = !full;
-            Padding = full ? new Padding(0) : new Padding(RESIZE_GRIP);
+            SyncChrome();
         }
 
         void LoadThemeFiles()
@@ -662,6 +691,17 @@ namespace SoundCloudNeon
                 try { bar.ApplyTheme(msg.Substring(7)); } catch { }
                 return;
             }
+            if (msg.StartsWith("scnfull|", StringComparison.Ordinal))
+            {
+                playerFull = msg.EndsWith("|1", StringComparison.Ordinal);
+                SyncChrome();
+                return;
+            }
+            if (msg.StartsWith("scnlyrics|", StringComparison.Ordinal))
+            {
+                RequestLyrics(msg.Substring(10));
+                return;
+            }
 
             var p = msg.Split('|');
             if (p[0] == "state" && p.Length >= 5)
@@ -691,6 +731,163 @@ namespace SoundCloudNeon
                 }
                 catch { }
             }
+        }
+
+        sealed class LyricsResult
+        {
+            public string Text;
+            public string Url;
+            public string Error;
+        }
+
+        /// <summary>Genius lookup requested by the page. Direct HTTP requests from this
+        /// machine are answered with a 403 (Cloudflare), so a hidden WebView2 — the same
+        /// Chromium engine the app already uses — loads the search JSON and the song page,
+        /// and we read the text back through script execution.</summary>
+        async void RequestLyrics(string payload)
+        {
+            int id;
+            int.TryParse(ExtractJsonField(payload, "id") ?? "", out id);
+            var query = ((LyricField(payload, "artist") + " " + LyricField(payload, "title"))).Trim();
+
+            LyricsResult r;
+            try { r = await FetchLyricsAsync(query); }
+            catch (Exception ex)
+            {
+                LyrLog("request EX " + ex.GetType().Name + ": " + ex.Message);
+                r = new LyricsResult { Error = "net" };
+            }
+
+            var sb = new StringBuilder();
+            sb.Append("scnlyrics|{\"id\":").Append(id);
+            sb.Append(",\"ok\":").Append(string.IsNullOrEmpty(r.Text) ? "false" : "true");
+            if (!string.IsNullOrEmpty(r.Text)) sb.Append(",\"text\":").Append(JsonString(r.Text));
+            if (!string.IsNullOrEmpty(r.Url)) sb.Append(",\"url\":").Append(JsonString(r.Url));
+            if (!string.IsNullOrEmpty(r.Error)) sb.Append(",\"error\":").Append(JsonString(r.Error));
+            sb.Append('}');
+            try { web.CoreWebView2.PostWebMessageAsString(sb.ToString()); } catch { }
+        }
+
+        const string LYRICS_JS =
+            "(function(){var cs=document.querySelectorAll('[data-lyrics-container=\"true\"]');" +
+            "if(!cs.length)return '';var out=[];" +
+            "for(var i=0;i<cs.length;i++){var d=cs[i].cloneNode(true);" +
+            "var x=d.querySelectorAll('[data-exclude-from-selection=\"true\"]');" +
+            "for(var j=0;j<x.length;j++)x[j].parentNode.removeChild(x[j]);" +
+            "var br=d.querySelectorAll('br');" +
+            "for(var k=0;k<br.length;k++)br[k].parentNode.replaceChild(document.createTextNode('\\n'),br[k]);" +
+            "out.push(d.textContent);}return out.join('\\n');})()";
+
+        async Task EnsureLyricsViewAsync()
+        {
+            if (lyricsView != null && lyricsView.CoreWebView2 != null) return;
+            LyrLog("creating hidden view");
+            if (lyricsHost == null)
+            {
+                lyricsHost = new Form();
+                lyricsHost.Text = "SoundCloudNeon";
+                lyricsHost.FormBorderStyle = FormBorderStyle.None;
+                lyricsHost.ShowInTaskbar = false;
+                lyricsHost.StartPosition = FormStartPosition.Manual;
+                lyricsHost.Location = new Point(-4000, -4000);
+                lyricsHost.Size = new Size(1000, 780);
+                lyricsHost.Opacity = 0;
+                lyricsHost.Owner = this;
+
+                lyricsView = new WebView2();
+                lyricsView.Dock = DockStyle.Fill;
+                lyricsHost.Controls.Add(lyricsView);
+                lyricsHost.Show();
+                try { Activate(); } catch { }
+            }
+            await lyricsView.EnsureCoreWebView2Async(env);
+            try
+            {
+                var s = lyricsView.CoreWebView2.Settings;
+                s.AreDefaultContextMenusEnabled = false;
+                s.AreDevToolsEnabled = false;
+                s.IsStatusBarEnabled = false;
+            }
+            catch { }
+        }
+
+        void LyricsNavigate(string url)
+        {
+            try { lyricsView.CoreWebView2.Navigate(url); }
+            catch { }
+        }
+
+        async Task<string> LyricsReadAsync(string js, Func<string, bool> accept, int tries)
+        {
+            var core = lyricsView.CoreWebView2;
+            for (var i = 0; i < tries; i++)
+            {
+                string text = null;
+                try { text = UnescapeJson(await core.ExecuteScriptAsync(js)); }
+                catch { }
+                if (!string.IsNullOrEmpty(text))
+                {
+                    text = text.Trim();
+                    if (accept == null || accept(text)) return text;
+                }
+                await Task.Delay(350);
+            }
+            return null;
+        }
+
+        async Task<LyricsResult> FetchLyricsAsync(string query)
+        {
+            LyrLog("query=[" + query + "]");
+            if (string.IsNullOrEmpty(query)) return new LyricsResult { Error = "empty" };
+            await EnsureLyricsViewAsync();
+            if (lyricsView == null || lyricsView.CoreWebView2 == null)
+                return new LyricsResult { Error = "net" };
+
+            var searchUrl = "https://genius.com/api/search/multi?q=" + Uri.EscapeDataString(query);
+            LyricsNavigate(searchUrl);
+            var body = await LyricsReadAsync("document.body?document.body.innerText:''",
+                x => x.IndexOf("\"sections\"", StringComparison.Ordinal) >= 0, 70);
+            LyrLog("search body len=" + (body == null ? -1 : body.Length));
+            if (string.IsNullOrEmpty(body)) return new LyricsResult { Error = "net" };
+
+            var hit = Regex.Match(body, "\"path\"\\s*:\\s*\"(\\/[^\"]*-lyrics)\"");
+            if (!hit.Success) { LyrLog("no hit"); return new LyricsResult { Error = "empty" }; }
+
+            if (body.Substring(0, hit.Index).IndexOf("\"instrumental\":true", StringComparison.Ordinal) >= 0)
+                return new LyricsResult { Error = "instrumental" };
+
+            var slug = hit.Groups[1].Value.Replace("\\/", "/");
+            var url = "https://genius.com" + slug;
+            LyrLog("song url=" + url);
+            LyricsNavigate(url);
+            var landed = await LyricsReadAsync("location.href",
+                x => x.IndexOf(slug, StringComparison.OrdinalIgnoreCase) >= 0, 70);
+            if (string.IsNullOrEmpty(landed)) { LyrLog("song nav failed, href=" + landed); return new LyricsResult { Error = "net" }; }
+
+            var text = await LyricsReadAsync(LYRICS_JS, x => x.Length > 0, 70);
+            LyrLog("lyrics len=" + (text == null ? -1 : text.Length));
+            if (string.IsNullOrEmpty(text)) return new LyricsResult { Error = "empty", Url = url };
+            text = Regex.Replace(text, "\\n{3,}", "\n\n").Trim();
+            return new LyricsResult { Text = text, Url = url };
+        }
+
+        void LyrLog(string msg)
+        {
+            if (!autoMode) return;
+            try
+            {
+                var dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".auto");
+                Directory.CreateDirectory(dir);
+                File.AppendAllText(Path.Combine(dir, "lyrics-debug.txt"), DateTime.Now.ToString("HH:mm:ss.fff") + " " + msg + "\n", Encoding.UTF8);
+            }
+            catch { }
+        }
+
+        /// <summary>Reads a JSON string field without breaking on escaped quotes.</summary>
+        static string LyricField(string json, string field)
+        {
+            var m = Regex.Match(json ?? "", "\"" + field + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+            return m.Success ? UnescapeJson("\"" + m.Groups[1].Value + "\"") : "";
         }
 
         void OnNewWindow(object sender, CoreWebView2NewWindowRequestedEventArgs e)
@@ -961,6 +1158,40 @@ namespace SoundCloudNeon
                     catch { }
                     await Task.Delay(400);
                 }
+                // and the same statistics as a tab inside the settings window
+                try
+                {
+                    await web.CoreWebView2.ExecuteScriptAsync(
+                        "(function(){var s=document.getElementById('scn-stats');if(s)s.classList.remove('m-open');" +
+                        "var g=document.getElementById('scn-gear');if(g)g.click();" +
+                        "var t=document.querySelector('[data-tab=\"stats\"]');if(t)t.click();return 'tab';})()");
+                }
+                catch { }
+                await Task.Delay(900);
+            }
+            if (lyricsProbe)
+            {
+                await Task.Delay(1500);
+                try
+                {
+                    await web.CoreWebView2.ExecuteScriptAsync(
+                        "(function(){var b=document.getElementById('scn-lyrics-btn');if(!b)return 'none';b.click();return 'lyrics';})()");
+                }
+                catch { }
+                string lyr = null;
+                for (var i = 0; i < 70; i++)
+                {
+                    await Task.Delay(500);
+                    try
+                    {
+                        lyr = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
+                            "(function(){var b=document.getElementById('scn-lyrics-body');return b?b.innerText:'';})()"));
+                    }
+                    catch { }
+                    if (!string.IsNullOrEmpty(lyr) && lyr.Length > 80 &&
+                        lyr.IndexOf("Genius", StringComparison.OrdinalIgnoreCase) < 0) break;
+                }
+                try { File.WriteAllText(Path.Combine(outDir, "lyrics.txt"), lyr ?? "(none)", Encoding.UTF8); } catch { }
             }
             if (!barPinned)
             {
@@ -988,7 +1219,11 @@ namespace SoundCloudNeon
                 await web.CoreWebView2.ExecuteScriptAsync(
                     "(function(){try{if(!window.__SCN_IS_PLAYING__||!window.__SCN_IS_PLAYING__()){var b=document.querySelector('.playControls__play');if(b)b.click();}}catch(e){}return 1;})()");
                 await Task.Delay(2500);
-                // wait for the next track to be resolved and buffered on deck B
+                // move near the end so the silent deck starts buffering the
+                // current track (it is only loaded in the last ~18 seconds)
+                await web.CoreWebView2.ExecuteScriptAsync(
+                    "(function(){try{var m=window.__SCN_MEDIA__();if(m&&m.dur)window.__SCN_SEEK_NATIVE__(m.dur-12);}catch(e){}return 1;})()");
+                // wait for the outgoing track to be buffered on the deck
                 for (int i = 0; i < 40; i++)
                 {
                     var st = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
@@ -1003,31 +1238,43 @@ namespace SoundCloudNeon
                     "(function(){return JSON.stringify(window.__SCN_MEDIA__());})()"));
                 log.AppendLine("native media: " + media);
 
-                // start the crossfade six seconds before the end
+                // seek just inside the six-second window: the automatic
+                // transition must start without any manual "next" click
                 await web.CoreWebView2.ExecuteScriptAsync(
-                    "(function(){try{window.__SCN_SIM_REMAIN__(5.6);window.__SCN_TICK__();}catch(e){}return 1;})()");
-                await Task.Delay(1400);
+                    "(function(){try{var m=window.__SCN_MEDIA__();if(m&&m.dur)window.__SCN_SEEK_NATIVE__(m.dur-5.2);}catch(e){}return 1;})()");
+                await Task.Delay(1500);
                 var overlap = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
                     "(function(){try{return JSON.stringify(window.__SCN_XF__());}catch(e){return 'null';}} )()"));
-                log.AppendLine("overlap: " + overlap);
+                log.AppendLine("swap: " + overlap);
 
-                // emulate the real end of the track: the player advances itself
-                await web.CoreWebView2.ExecuteScriptAsync(
-                    "(function(){try{window.__SCN_SIM_REMAIN__(-1);var b=document.querySelector('.playControls__next');if(b)b.click();}catch(e){}return 1;})()");
-                await Task.Delay(900);
+                await Task.Delay(2600);
                 var mid = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
                     "(function(){return JSON.stringify(window.__SCN_XF__());})()"));
-                log.AppendLine("post-click: " + mid);
-                await Task.Delay(3000);
+                log.AppendLine("mid: " + mid);
+
+                // wait until the deck is finished and native carries the track
+                string handoffEnd = null;
+                for (int i = 0; i < 30; i++)
+                {
+                    await Task.Delay(500);
+                    var st = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
+                        "(function(){return JSON.stringify(window.__SCN_XF__());})()"));
+                    if (st != null && st.Contains("\"active\":false")) { handoffEnd = st; break; }
+                }
+                log.AppendLine("after handoff: " + (handoffEnd ?? "none"));
+                await Task.Delay(1500);
                 var after = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
                     "(function(){var a=window.__SCN_AUDIO__,l=document.querySelector('.playbackSoundBadge__titleLink');" +
                     "return JSON.stringify({xf:window.__SCN_XF__(),link:l?l.getAttribute('href'):''," +
                     "gain:(a&&a.chain)?+ (a.chain.nativeGain||a.chain.master).gain.value.toFixed(3):null});})()"));
-                log.AppendLine("after handoff: " + after);
+                log.AppendLine("after handoff +1.5s: " + after);
 
-                // natural end: nobody clicks "next" — the player reaches the end
-                // of the track by itself and the transition must still overlap
+                // natural end: let the player reach the end on its own while the
+                // deck carries the outgoing track; the next one must come in
+                // exactly where it started, not restart from zero
                 var ready2 = false;
+                await web.CoreWebView2.ExecuteScriptAsync(
+                    "(function(){try{var m=window.__SCN_MEDIA__();if(m&&m.dur)window.__SCN_SEEK_NATIVE__(m.dur-12);}catch(e){}return 1;})()");
                 for (int i = 0; i < 24; i++)
                 {
                     var st2 = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
@@ -1038,19 +1285,29 @@ namespace SoundCloudNeon
                 log.AppendLine("natural ready: " + ready2);
                 var seek = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
                     "(function(){try{var m=window.__SCN_MEDIA__();if(!m||!m.dur)return 'no-media';" +
-                    "return JSON.stringify({at:window.__SCN_SEEK_NATIVE__(m.dur-8),dur:m.dur});}catch(e){return 'err:'+e;}})()"));
+                    "return JSON.stringify({at:window.__SCN_SEEK_NATIVE__(m.dur-7),dur:m.dur});}catch(e){return 'err:'+e;}})()"));
                 log.AppendLine("natural seek: " + seek);
                 string firstIn = null, naturalEnd = null;
-                for (int i = 0; i < 34; i++)
+                bool sawTransition = false;
+                for (int i = 0; i < 40; i++)
                 {
                     await Task.Delay(500);
                     var st3 = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
                         "(function(){try{return JSON.stringify(window.__SCN_XF__?window.__SCN_XF__():null);}catch(e){return 'null';}})()"));
-                    if (firstIn == null && st3 != null && st3.Contains("\"phase\":\"in\"")) firstIn = st3;
-                    if (firstIn != null && st3 != null && st3.Contains("\"active\":false")) { naturalEnd = st3; break; }
+                    if (!sawTransition && st3 != null &&
+                        (st3.Contains("\"active\":true") || st3.Contains("\"phase\":\"swap\"")))
+                    {
+                        sawTransition = true;
+                        firstIn = st3;
+                    }
+                    if (sawTransition && st3 != null && st3.Contains("\"active\":false")) { naturalEnd = st3; break; }
                 }
-                log.AppendLine("natural overlap: " + (firstIn ?? "none"));
+                log.AppendLine("natural transition: " + (firstIn ?? "none"));
                 log.AppendLine("natural end: " + (naturalEnd ?? "none"));
+                await Task.Delay(1500);
+                var afterNat = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
+                    "(function(){return JSON.stringify(window.__SCN_XF__());})()"));
+                log.AppendLine("natural end +1.5s: " + afterNat);
 
                 var net = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
                     "(function(){try{var a=window.__SCN_NET__||[];return JSON.stringify(a.filter(function(u){return /station|next|related|tracks\\?ids|stream/i.test(u);}).slice(-25));}catch(e){return '[]';}})()"));

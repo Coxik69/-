@@ -21,6 +21,7 @@ namespace SoundCloudNeon
             bool settingsProbe = Array.IndexOf(args, "--settings") >= 0;
             bool barProbe = Array.IndexOf(args, "--bar") >= 0;
             bool statsProbe = Array.IndexOf(args, "--stats") >= 0;
+            bool lyricsProbe = Array.IndexOf(args, "--lyrics") >= 0;
             bool audioTest = Array.IndexOf(args, "--audiotest") >= 0;
             string authProbe = null;
             string url = null;
@@ -51,12 +52,12 @@ namespace SoundCloudNeon
                             return;
                         }
                     }
-                    Application.Run(new MainForm(false, url, noPlay, profile, authProbe, fullProbe, settingsProbe, barProbe, statsProbe, audioTest));
+                    Application.Run(new MainForm(false, url, noPlay, profile, authProbe, fullProbe, settingsProbe, barProbe, statsProbe, audioTest, lyricsProbe));
                 }
             }
             else
             {
-                Application.Run(new MainForm(true, url, noPlay, profile, authProbe, fullProbe, settingsProbe, barProbe, statsProbe, audioTest));
+                Application.Run(new MainForm(true, url, noPlay, profile, authProbe, fullProbe, settingsProbe, barProbe, statsProbe, audioTest, lyricsProbe));
             }
         }
     }
