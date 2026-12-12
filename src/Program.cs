@@ -15,6 +15,11 @@ namespace SoundCloudNeon
         {
             try { Native.SetProcessDpiAwarenessContext((IntPtr)(-4)); } catch { }
 
+            // .NET Framework's HTTP stack still starts on SSL3/TLS1.0 here, and
+            // Cloudflare (i1.sndcdn.com) refuses anything below TLS 1.2, which made
+            // widget artwork and LRCLIB silently fail. Opt in explicitly.
+            try { System.Net.ServicePointManager.SecurityProtocol |= System.Net.SecurityProtocolType.Tls12; } catch { }
+
             bool auto = Array.IndexOf(args, "--auto") >= 0;
             bool noPlay = Array.IndexOf(args, "--noplay") >= 0;
             bool fullProbe = Array.IndexOf(args, "--full") >= 0;

@@ -1544,7 +1544,7 @@ namespace SoundCloudNeon
 
                 // desktop widgets on top of the island
                 SetWidgets(true);
-                await Task.Delay(2500);
+                await Task.Delay(4500);
                 SaveShotWidgets("ui-widgets.png");
                 var wstate = (widgets != null && !widgets.IsDisposed && widgets.Visible) ? "visible" : "hidden";
                 File.WriteAllText(Path.Combine(outDirUi, "ui-widgets.txt"), wstate, Encoding.UTF8);
@@ -1863,9 +1863,10 @@ namespace SoundCloudNeon
                 var r = widgets.Bounds;
                 using (var bmp = new Bitmap(Math.Max(1, r.Width), Math.Max(1, r.Height)))
                 {
-                    bool printed = false;
-                    try { printed = Native.CaptureWindow(widgets.Handle, bmp); } catch { }
-                    if (!printed || IsMostlyBlack(bmp))
+                    // PrintWindow sometimes returns an unpainted white frame for the
+                    // borderless widget, so let the form paint itself into the bitmap
+                    try { widgets.DrawToBitmap(bmp, new Rectangle(Point.Empty, bmp.Size)); } catch { }
+                    if (IsMostlyBlack(bmp) || IsUniform(bmp))
                     {
                         using (var g = Graphics.FromImage(bmp))
                             g.CopyFromScreen(r.Location, Point.Empty, r.Size);
@@ -1890,6 +1891,27 @@ namespace SoundCloudNeon
                 }
             }
             return n == 0 || sum / (n * 3) < 4;
+        }
+
+        static bool IsUniform(Bitmap bmp)
+        {
+            long sum = 0, sum2 = 0;
+            int n = 0;
+            for (int y = 0; y < bmp.Height; y += 12)
+            {
+                for (int x = 0; x < bmp.Width; x += 12)
+                {
+                    var c = bmp.GetPixel(x, y);
+                    long v = (c.R + c.G + c.B) / 3L;
+                    sum += v;
+                    sum2 += v * v;
+                    n++;
+                }
+            }
+            if (n == 0) return true;
+            double mean = (double)sum / n;
+            double var = (double)sum2 / n - mean * mean;
+            return var < 6;
         }
 
         static string ExtractJsonField(string json, string field)

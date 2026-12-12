@@ -155,12 +155,21 @@ namespace SoundCloudNeon
             {
                 if (art != null)
                 {
-                    using (var brush = new TextureBrush(art, WrapMode.Clamp))
+                    try
                     {
-                        var state = g.Save();
-                        g.SetClip(path);
-                        g.DrawImage(art, r);
-                        g.Restore(state);
+                        using (var brush = new TextureBrush(art, WrapMode.Clamp))
+                        {
+                            var state = g.Save();
+                            g.SetClip(path);
+                            g.DrawImage(art, r);
+                            g.Restore(state);
+                        }
+                    }
+                    catch
+                    {
+                        // a half-decoded cover must never take the whole widget down
+                        using (var b = new LinearGradientBrush(r, Color.FromArgb(60, a1), Color.FromArgb(60, a2), 45f))
+                            g.FillPath(b, path);
                     }
                 }
                 else
@@ -186,18 +195,21 @@ namespace SoundCloudNeon
             using (var pen = new Pen(Color.FromArgb(190, text), 1.4f))
             {
                 g.DrawRectangle(pen, prevRect.X + 8, prevRect.Y + 5, 2, 13);
-                g.FillPolygon(new SolidBrush(Color.FromArgb(190, text)), new[]
+                using (var b = new SolidBrush(Color.FromArgb(190, text)))
                 {
-                    new Point(prevRect.X + 19, prevRect.Y + 5),
-                    new Point(prevRect.X + 19, prevRect.Y + 19),
-                    new Point(prevRect.X + 10, prevRect.Y + 12)
-                });
-                g.FillPolygon(new SolidBrush(Color.FromArgb(190, text)), new[]
-                {
-                    new Point(nextRect.X + 8, nextRect.Y + 5),
-                    new Point(nextRect.X + 8, nextRect.Y + 19),
-                    new Point(nextRect.X + 18, nextRect.Y + 12)
-                });
+                    g.FillPolygon(b, new[]
+                    {
+                        new Point(prevRect.X + 19, prevRect.Y + 5),
+                        new Point(prevRect.X + 19, prevRect.Y + 19),
+                        new Point(prevRect.X + 10, prevRect.Y + 12)
+                    });
+                    g.FillPolygon(b, new[]
+                    {
+                        new Point(nextRect.X + 8, nextRect.Y + 5),
+                        new Point(nextRect.X + 8, nextRect.Y + 19),
+                        new Point(nextRect.X + 18, nextRect.Y + 12)
+                    });
+                }
                 g.DrawRectangle(pen, nextRect.X + 19, nextRect.Y + 5, 2, 13);
             }
             using (var b = new LinearGradientBrush(playRect, a1, a2, 0f))
@@ -283,11 +295,18 @@ namespace SoundCloudNeon
                     {
                         wc.Headers[HttpRequestHeader.UserAgent] = "SoundCloudNeon/1.0";
                         var bytes = wc.DownloadData(u);
+                        // Bitmap keeps a lazy reference to the stream it was decoded
+                        // from, so copy the pixels before the MemoryStream is disposed
                         using (var ms = new MemoryStream(bytes))
-                            return new Bitmap(ms);
+                        using (var img = Image.FromStream(ms))
+                            return new Bitmap(img);
                     }
                 }
-                catch { return null; }
+                catch (Exception ex)
+                {
+                    try { File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".auto", "widget-art.txt"), DateTime.Now.ToString("HH:mm:ss") + " " + url + " ERR " + ex.Message + "\r\n"); } catch { }
+                    return null;
+                }
             }).ContinueWith(t =>
             {
                 if (token != artToken) { if (t.Result != null) t.Result.Dispose(); return; }
