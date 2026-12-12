@@ -1536,16 +1536,9 @@ namespace SoundCloudNeon
                 var isl = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
                     "(function(){var w=document.getElementById('scn-island');var c=w?w.querySelector('.scn-island__card'):null;" +
                     "var r=w?w.getBoundingClientRect():null;var cr=c?c.getBoundingClientRect():null;" +
-                    "var pb=document.body.getBoundingClientRect();var ph=document.documentElement.getBoundingClientRect();" +
-                    "var t=document.createElement('div');t.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;background:#f00';document.body.appendChild(t);" +
-                    "var tr=t.getBoundingClientRect();document.body.removeChild(t);" +
                     "return JSON.stringify({on:document.documentElement.classList.contains('scn-island')," +
                     "title:(document.getElementById('scn-island-title')||{}).textContent||''," +
-                    "exists:!!w,disp:w?getComputedStyle(w).display:null,pos:w?getComputedStyle(w).position:null," +
-                    "bodyDisp:getComputedStyle(document.body).display,htmlDisp:getComputedStyle(document.documentElement).display," +
-                    "bodyRect:{w:pb.width,h:pb.height},htmlRect:{w:ph.width,h:ph.height},test:{w:tr.width,h:tr.height,pos:getComputedStyle(t).position}," +
-                    "rect:r?{x:r.x,y:r.y,w:r.width,h:r.height}:null," +
-                    "card:cr?{x:cr.x,y:cr.y,w:cr.width,h:cr.height,bg:getComputedStyle(c).backgroundImage.slice(0,40)}:null," +
+                    "card:cr?{w:cr.width,h:cr.height}:null,rect:r?{w:r.width,h:r.height}:null," +
                     "vw:innerWidth,vh:innerHeight});})()"));
                 File.WriteAllText(Path.Combine(outDirUi, "ui-island.txt"), isl ?? "null", Encoding.UTF8);
 
@@ -1687,6 +1680,10 @@ namespace SoundCloudNeon
                 var net = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
                     "(function(){try{var a=window.__SCN_NET__||[];return JSON.stringify(a.filter(function(u){return /station|next|related|tracks\\?ids|stream/i.test(u);}).slice(-25));}catch(e){return '[]';}})()"));
                 log.AppendLine("net: " + net);
+
+                var ana = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
+                    "(function(){try{return JSON.stringify(window.__SCN_ANALYSIS__?window.__SCN_ANALYSIS__():null);}catch(e){return 'ERR '+e;}})()"));
+                log.AppendLine("analysis: " + ana);
             }
             catch (Exception ex) { log.AppendLine("ERR " + ex.Message); }
             File.WriteAllText(Path.Combine(outDir, "audiotest.txt"), log.ToString(), Encoding.UTF8);

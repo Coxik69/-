@@ -666,9 +666,9 @@
       var key = trackKey();
       if (key && key !== analysis.track) analysisReset();
       if (rms > 0.002) analysis.buffer.push({ t: now, e: onset, r: rms });
-      var cut = now - 14000;
+      var cut = now - 20000;
       while (analysis.buffer.length && analysis.buffer[0].t < cut) analysis.buffer.shift();
-      if (analysis.buffer.length > 60 && now - analysis.bpmAt > 2000) {
+      if (analysis.buffer.length > 55 && now - analysis.bpmAt > 2000) {
         analysis.bpmAt = now;
         estimateBpm();
       }
@@ -686,7 +686,7 @@
         analysis.chroma[pc] += (analysis.freq[b] / 255);
       }
       analysis.chromaN++;
-      if (analysis.chromaN >= 80 && now - analysis.keyAt > 900 && now - analysis.lastKeyAt > 8000) {
+      if (analysis.chromaN >= 40 && now - analysis.lastKeyAt > 8000) {
         analysis.lastKeyAt = now;
         estimateKey();
       }
