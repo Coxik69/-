@@ -10,7 +10,7 @@ namespace SoundCloudNeon
     /// <summary>Small window control button drawn by hand (minimize / maximize / close).</summary>
     internal sealed class CaptionButton : Control
     {
-        public enum Kind { Minimize, Maximize, Close, Restore, Home }
+        public enum Kind { Minimize, Maximize, Close, Restore, Home, Stats, Skin, Island }
         public Kind ButtonKind = Kind.Minimize;
         public Color Accent = Color.FromArgb(255, 45, 149);
         public Color Glyph = Color.FromArgb(190, 182, 215);
@@ -74,6 +74,29 @@ namespace SoundCloudNeon
                         g.DrawLine(pen, cx + 4.5f, cy, cx + 4.5f, cy + 6);
                         g.DrawLine(pen, cx - 4.5f, cy + 6, cx + 4.5f, cy + 6);
                         g.DrawLine(pen, cx, cy + 6, cx, cy + 2.5f);
+                        break;
+                    case Kind.Stats:
+                        g.DrawLine(pen, cx - 5, cy + 5, cx - 5, cy + 1);
+                        g.DrawLine(pen, cx, cy + 5, cx, cy - 4);
+                        g.DrawLine(pen, cx + 5, cy + 5, cx + 5, cy - 1);
+                        break;
+                    case Kind.Skin:
+                        g.DrawEllipse(pen, cx - 6, cy - 6, 12, 12);
+                        using (var dot = new SolidBrush(hover ? Color.White : Glyph))
+                        {
+                            g.FillEllipse(dot, cx - 1, cy - 5.2f, 2, 2);
+                            g.FillEllipse(dot, cx - 5.2f, cy - 1, 2, 2);
+                            g.FillEllipse(dot, cx + 3.2f, cy - 1, 2, 2);
+                        }
+                        break;
+                    case Kind.Island:
+                        using (var pill = Round(new Rectangle(cx - 8, cy - 4, 16, 8), 4))
+                        {
+                            if (hover) { using (var pb = new SolidBrush(Color.White)) g.FillPath(pb, pill); }
+                            else g.DrawPath(pen, pill);
+                        }
+                        using (var dot = new SolidBrush(hover ? Color.FromArgb(30, 20, 40) : Accent))
+                            g.FillEllipse(dot, cx - 4.2f, cy - 1.6f, 3.2f, 3.2f);
                         break;
                 }
             }
@@ -154,6 +177,9 @@ namespace SoundCloudNeon
         public Label Sub = new Label();
         public Equalizer Bars = new Equalizer();
         public CaptionButton Home = new CaptionButton(CaptionButton.Kind.Home);
+        public CaptionButton Island = new CaptionButton(CaptionButton.Kind.Island);
+        public CaptionButton Stats = new CaptionButton(CaptionButton.Kind.Stats);
+        public CaptionButton Skin = new CaptionButton(CaptionButton.Kind.Skin);
         public CaptionButton Min = new CaptionButton(CaptionButton.Kind.Minimize);
         public CaptionButton Max = new CaptionButton(CaptionButton.Kind.Maximize);
         public CaptionButton Close = new CaptionButton(CaptionButton.Kind.Close);
@@ -201,9 +227,15 @@ namespace SoundCloudNeon
             Sub.TextAlign = ContentAlignment.MiddleCenter;
             Sub.AutoEllipsis = true;
 
-            Controls.AddRange(new Control[] { Brand, Badge, Home, Bars, Track, Sub, Min, Max, Close });
+            Controls.AddRange(new Control[] { Brand, Badge, Home, Bars, Track, Sub, Island, Stats, Skin, Min, Max, Close });
             tips.SetToolTip(Home, "Главная (Alt+Home)");
             tips.SetToolTip(Brand, "Главная (Alt+Home)");
+            tips.SetToolTip(Island, "Свернуть в остров (Ctrl+Alt+M)");
+            tips.SetToolTip(Stats, "Статистика прослушивания");
+            tips.SetToolTip(Skin, "Оформление и виджеты");
+            Island.Size = new Size(34, 34);
+            Stats.Size = new Size(34, 34);
+            Skin.Size = new Size(34, 34);
             Resize += (s, e) => LayoutChildren();
             LayoutChildren();
             ApplyPalette();
@@ -236,6 +268,9 @@ namespace SoundCloudNeon
 
             var glyph = Mix(barText, barMuted, 0.35);
             Home.Accent = accent1; Home.Glyph = glyph;
+            Island.Accent = accent1; Island.Glyph = glyph;
+            Stats.Accent = accent1; Stats.Glyph = glyph;
+            Skin.Accent = accent1; Skin.Glyph = glyph;
             Min.Accent = accent1; Min.Glyph = glyph;
             Max.Accent = accent1; Max.Glyph = glyph;
             Close.Accent = accent1; Close.Glyph = barText;
@@ -292,9 +327,12 @@ namespace SoundCloudNeon
             Close.Location = new Point(right - Close.Width, 9);
             Max.Location = new Point(Close.Left - Max.Width - 2, 9);
             Min.Location = new Point(Max.Left - Min.Width - 2, 9);
+            Skin.Location = new Point(Min.Left - Skin.Width - 6, 9);
+            Stats.Location = new Point(Skin.Left - Stats.Width - 2, 9);
+            Island.Location = new Point(Stats.Left - Island.Width - 2, 9);
 
             int leftEdge = Home.Right + 22;
-            int rightEdge = Min.Left - 24;
+            int rightEdge = Island.Left - 24;
             int centerW = Math.Max(120, rightEdge - leftEdge);
             int centerX = leftEdge + centerW / 2;
 

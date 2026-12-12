@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -35,6 +36,7 @@ namespace SoundCloudNeon
         readonly bool statsProbe;
         readonly bool lyricsProbe;
         readonly bool audioTest;
+        readonly bool uiProbe;
 
         const int BAR_FULL = 52;
 
@@ -45,7 +47,7 @@ namespace SoundCloudNeon
         string hlsText = "";
         string scriptId;
 
-        public MainForm(bool auto, string url, bool noPlay, string profile, string authProbeMode, bool fullProbe = false, bool settingsProbe = false, bool barProbe = false, bool statsProbe = false, bool audioTest = false, bool lyricsProbe = false)
+        public MainForm(bool auto, string url, bool noPlay, string profile, string authProbeMode, bool fullProbe = false, bool settingsProbe = false, bool barProbe = false, bool statsProbe = false, bool audioTest = false, bool lyricsProbe = false, bool uiProbe = false)
         {
             autoMode = auto;
             this.authProbeMode = authProbeMode;
@@ -57,6 +59,7 @@ namespace SoundCloudNeon
             this.statsProbe = statsProbe;
             this.audioTest = audioTest;
             this.lyricsProbe = lyricsProbe;
+            this.uiProbe = uiProbe;
 
             assetsDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets");
             dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SoundCloudNeon");
@@ -152,6 +155,9 @@ namespace SoundCloudNeon
             bar.Home.Click += (s, e) => GoHome();
             bar.Brand.Click += (s, e) => GoHome();
             bar.Badge.Click += (s, e) => GoHome();
+            bar.Island.Click += (s, e) => SetIsland(!islandMode);
+            bar.Stats.Click += (s, e) => RunPageScript("window.__SCN_OPEN_STATS__&&window.__SCN_OPEN_STATS__()");
+            bar.Skin.Click += (s, e) => RunPageScript("window.__SCN_OPEN_LOOK__&&window.__SCN_OPEN_LOOK__()");
             bar.MouseDoubleClick += (s, e) => { if (e.Button == MouseButtons.Left) ToggleMaximize(); };
 
             foreach (Control c in new Control[] { bar, bar.Track, bar.Sub, bar.Bars })
@@ -202,6 +208,108 @@ namespace SoundCloudNeon
             bar.Max.Invalidate();
         }
 
+        void RunPageScript(string js)
+        {
+            var core = web.CoreWebView2;
+            if (core == null) return;
+            try { core.ExecuteScriptAsync(js); } catch { }
+        }
+
+        void PostPage(string msg)
+        {
+            try { web.CoreWebView2.PostWebMessageAsString(msg); } catch { }
+        }
+
+        /// <summary>The dynamic island is the same window and the same document, just
+        /// much smaller and always on top. The page hides the site and paints its own
+        /// compact player, so the music never stops while the window changes shape.</summary>
+        void SetIsland(bool on)
+        {
+            if (on == islandMode)
+            {
+                if (on) PostPage("scnisland|1");
+                return;
+            }
+            if (on)
+            {
+                islandState = WindowState;
+                islandBounds = Bounds;
+                islandTopMost = TopMost;
+                islandMinSize = MinimumSize;
+                if (WindowState != FormWindowState.Normal) WindowState = FormWindowState.Normal;
+                MinimumSize = Size.Empty;
+                TopMost = true;
+                islandMode = true;
+                bar.Visible = false;
+                Padding = new Padding(0);
+                var wa = Screen.FromControl(this).WorkingArea;
+                const int w = 404, h = 116;
+                Bounds = new Rectangle(wa.X + (wa.Width - w) / 2, wa.Y + 14, w, h);
+                try { Region = null; } catch { }
+                Native.RoundCorners(Handle);
+                ShowInTaskbar = false;
+                try { Activate(); } catch { }
+                islandPosted = Environment.TickCount;
+                PostPage("scnisland|1");
+            }
+            else
+            {
+                islandMode = false;
+                try { Region = null; } catch { }
+                MinimumSize = islandMinSize;
+                TopMost = islandTopMost;
+                ShowInTaskbar = true;
+                if (islandState == FormWindowState.Maximized) WindowState = FormWindowState.Maximized;
+                else Bounds = islandBounds;
+                bool hidden = chromeHidden || playerFull;
+                bar.Visible = !hidden;
+                Padding = hidden ? new Padding(0) : new Padding(RESIZE_GRIP);
+                PostPage("scnisland|0");
+            }
+        }
+
+        void ApplyRoundRegion(int radius)
+        {
+            try
+            {
+                using (var path = CaptionButton.Round(new Rectangle(0, 0, Math.Max(1, Width), Math.Max(1, Height)), radius))
+                    Region = new Region(path);
+            }
+            catch { }
+        }
+
+        void SetWidgets(bool on)
+        {
+            widgetsWanted = on;
+            if (on)
+            {
+                if (widgets == null || widgets.IsDisposed)
+                {
+                    widgets = new WidgetsForm();
+                    widgets.TogglePlay = () => PostPage("scncmd|playpause");
+                    widgets.Next = () => PostPage("scncmd|next");
+                    widgets.Prev = () => PostPage("scncmd|prev");
+                    widgets.OpenApp = () => { SetIsland(false); try { Activate(); } catch { } };
+                    widgets.HideWidgets = () => { SetWidgets(false); PostPage("scncmd|widgetsoff"); };
+                }
+                try { widgets.Show(); widgets.BringToFront(); } catch { }
+            }
+            else if (widgets != null) widgets.Hide();
+        }
+
+        void UpdateWidgetSnapshot(string json)
+        {
+            if (widgets == null || widgets.IsDisposed) return;
+            try { widgets.ApplySnapshot(json); } catch { }
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            try { if (widgets != null && !widgets.IsDisposed) widgets.Close(); } catch { }
+            try { if (lyricsHost != null && !lyricsHost.IsDisposed) lyricsHost.Close(); } catch { }
+            base.OnFormClosed(e);
+        }
+
         void DragWindow(object sender, MouseEventArgs e)
         {
             if (e.Button != MouseButtons.Left) return;
@@ -224,10 +332,25 @@ namespace SoundCloudNeon
 }
             else if (e.KeyCode == Keys.F11) { ToggleFullScreen(); e.Handled = true; }
             else if (e.Alt && e.KeyCode == Keys.Home) { GoHome(); e.Handled = true; }
+            else if (e.Control && e.Alt && e.KeyCode == Keys.M) { SetIsland(!islandMode); e.Handled = true; }
+            else if (e.Control && e.Alt && e.KeyCode == Keys.W) { SetWidgets(!widgetsWanted); e.Handled = true; }
+            else if (e.Control && !e.Shift && !e.Alt && e.KeyCode == Keys.K)
+            {
+                RunPageScript("window.__SCN_SEARCH__&&window.__SCN_SEARCH__()");
+                e.Handled = true;
+            }
         }
 
         bool chromeHidden;
         bool playerFull;
+        bool islandMode;
+        int islandPosted;
+        bool widgetsWanted;
+        Rectangle islandBounds;
+        FormWindowState islandState;
+        bool islandTopMost;
+        Size islandMinSize;
+        WidgetsForm widgets;
 
         /// <summary>The window chrome is visible while browsing; it steps aside only for
         /// F11 or a deliberately expanded player, which has its own close button.</summary>
@@ -689,6 +812,7 @@ namespace SoundCloudNeon
             if (msg.StartsWith("scnbar|", StringComparison.Ordinal))
             {
                 try { bar.ApplyTheme(msg.Substring(7)); } catch { }
+                if (widgets != null && !widgets.IsDisposed) { try { widgets.ApplyTheme(msg.Substring(7)); } catch { } }
                 return;
             }
             if (msg.StartsWith("scnfull|", StringComparison.Ordinal))
@@ -702,6 +826,33 @@ namespace SoundCloudNeon
                 RequestLyrics(msg.Substring(10));
                 return;
             }
+            if (msg.StartsWith("scnisland|", StringComparison.Ordinal))
+            {
+                SetIsland(msg.EndsWith("|1", StringComparison.Ordinal));
+                return;
+            }
+            if (msg.StartsWith("scnislandmin|", StringComparison.Ordinal))
+            {
+                SetIsland(false);
+                WindowState = FormWindowState.Minimized;
+                return;
+            }
+            if (msg.StartsWith("scnislanddrag|", StringComparison.Ordinal))
+            {
+                Native.ReleaseCapture();
+                Native.SendMessage(Handle, Native.WM_NCLBUTTONDOWN, (IntPtr)Native.HTCAPTION, IntPtr.Zero);
+                return;
+            }
+            if (msg.StartsWith("scnwidgets|", StringComparison.Ordinal))
+            {
+                SetWidgets(msg.EndsWith("|1", StringComparison.Ordinal));
+                return;
+            }
+            if (msg.StartsWith("scnwidget|", StringComparison.Ordinal))
+            {
+                UpdateWidgetSnapshot(msg.Substring(10));
+                return;
+            }
 
             var p = msg.Split('|');
             if (p[0] == "state" && p.Length >= 5)
@@ -712,6 +863,13 @@ namespace SoundCloudNeon
                 bar.Bars.Active = playing;
                 // idle bars read as a stray row of dashes in an empty title bar
                 bar.Bars.Visible = playing;
+                // after an SPA navigation the page is a fresh document: restore
+                // the compact player if the window is still an island
+                if (islandMode && Environment.TickCount - islandPosted > 1200)
+                {
+                    islandPosted = Environment.TickCount;
+                    PostPage("scnisland|1");
+                }
             }
             else if (p[0] == "session" && p.Length >= 2)
             {
@@ -736,22 +894,31 @@ namespace SoundCloudNeon
         sealed class LyricsResult
         {
             public string Text;
+            public string Lrc;
             public string Url;
+            public string Source;
             public string Error;
         }
 
-        /// <summary>Genius lookup requested by the page. Direct HTTP requests from this
-        /// machine are answered with a 403 (Cloudflare), so a hidden WebView2 — the same
-        /// Chromium engine the app already uses — loads the search JSON and the song page,
-        /// and we read the text back through script execution.</summary>
+        /// <summary>Lyrics lookup requested by the page. LRCLIB answers directly and
+        /// usually ships timings; Genius is used as a fallback and is loaded in a
+        /// hidden WebView2 because direct HTTP requests get a Cloudflare 403.</summary>
         async void RequestLyrics(string payload)
         {
             int id;
             int.TryParse(ExtractJsonField(payload, "id") ?? "", out id);
-            var query = ((LyricField(payload, "artist") + " " + LyricField(payload, "title"))).Trim();
+            var artist = LyricField(payload, "artist");
+            var title = LyricField(payload, "title");
+            int duration;
+            int.TryParse(ExtractJsonField(payload, "duration") ?? "", out duration);
 
             LyricsResult r;
-            try { r = await FetchLyricsAsync(query); }
+            try
+            {
+                r = await FetchLrclibAsync(artist, title, duration);
+                if (r == null)
+                    r = await FetchLyricsAsync((artist + " " + title).Trim());
+            }
             catch (Exception ex)
             {
                 LyrLog("request EX " + ex.GetType().Name + ": " + ex.Message);
@@ -760,12 +927,108 @@ namespace SoundCloudNeon
 
             var sb = new StringBuilder();
             sb.Append("scnlyrics|{\"id\":").Append(id);
-            sb.Append(",\"ok\":").Append(string.IsNullOrEmpty(r.Text) ? "false" : "true");
+            sb.Append(",\"ok\":").Append(string.IsNullOrEmpty(r.Text) && string.IsNullOrEmpty(r.Lrc) ? "false" : "true");
             if (!string.IsNullOrEmpty(r.Text)) sb.Append(",\"text\":").Append(JsonString(r.Text));
+            if (!string.IsNullOrEmpty(r.Lrc)) sb.Append(",\"lrc\":").Append(JsonString(r.Lrc));
             if (!string.IsNullOrEmpty(r.Url)) sb.Append(",\"url\":").Append(JsonString(r.Url));
+            if (!string.IsNullOrEmpty(r.Source)) sb.Append(",\"source\":").Append(JsonString(r.Source));
             if (!string.IsNullOrEmpty(r.Error)) sb.Append(",\"error\":").Append(JsonString(r.Error));
             sb.Append('}');
             try { web.CoreWebView2.PostWebMessageAsString(sb.ToString()); } catch { }
+        }
+
+        /// <summary>LRCLIB is a plain JSON API without Cloudflare in front, so the host
+        /// can read it directly. A synced version is preferred; a plain one is enough
+        /// to show the sheet when no timings exist.</summary>
+        async Task<LyricsResult> FetchLrclibAsync(string artist, string title, int duration)
+        {
+            if (string.IsNullOrWhiteSpace(artist) || string.IsNullOrWhiteSpace(title)) return null;
+            var exact = "https://lrclib.net/api/get?artist_name=" + Uri.EscapeDataString(artist) +
+                        "&track_name=" + Uri.EscapeDataString(title) +
+                        (duration > 0 ? "&duration=" + duration : "");
+            var body = await Task.Run(() => TryGet(exact));
+            if (string.IsNullOrEmpty(body) || body.IndexOf("\"syncedLyrics\":", StringComparison.Ordinal) < 0)
+            {
+                var search = "https://lrclib.net/api/search?q=" + Uri.EscapeDataString(artist + " " + title);
+                var list = await Task.Run(() => TryGet(search));
+                if (!string.IsNullOrEmpty(list)) body = list;
+            }
+            if (string.IsNullOrEmpty(body)) return null;
+
+            var pick = PickLrclib(body, duration);
+            LyrLog("lrclib found=" + (pick != null) +
+                   " synced=" + (pick != null && pick.Lrc != null ? pick.Lrc.Length : 0) +
+                   " plain=" + (pick != null && pick.Text != null ? pick.Text.Length : 0));
+            if (pick != null) return pick;
+            if (body.IndexOf("\"instrumental\":true", StringComparison.Ordinal) >= 0)
+                return new LyricsResult { Error = "instrumental", Source = "lrclib" };
+            return null;
+        }
+
+        /// <summary>LRCLIB returns either a single object or an array. Timings win
+        /// over a plain sheet, and among several candidates the one whose length is
+        /// closest to the playing track is used.</summary>
+        static LyricsResult PickLrclib(string body, int duration)
+        {
+            var objs = new System.Collections.Generic.List<string>();
+            foreach (Match m in Regex.Matches(body ?? "", "\\{[^{}]*\\}")) objs.Add(m.Value);
+            if (objs.Count == 0 && !string.IsNullOrEmpty(body)) objs.Add(body);
+
+            LyricsResult best = null;
+            double bestScore = double.MaxValue;
+            foreach (var o in objs)
+            {
+                var synced = LyricField(o, "syncedLyrics");
+                var plain = LyricField(o, "plainLyrics");
+                if (synced.Length == 0 && plain.Length == 0) continue;
+                double d = 0;
+                double.TryParse(ExtractJsonField(o, "duration") ?? "",
+                    System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out d);
+                double score = (duration > 0 && d > 0) ? Math.Abs(d - duration) : 999;
+                if (synced.Length > 0) score -= 1000;
+                if (best == null || score < bestScore)
+                {
+                    bestScore = score;
+                    best = new LyricsResult
+                    {
+                        Lrc = synced,
+                        Text = plain.Length > 0 ? plain : DemoTiming(synced),
+                        Url = "https://lrclib.net",
+                        Source = "lrclib"
+                    };
+                }
+            }
+            return best;
+        }
+
+        static string DemoTiming(string lrc)
+        {
+            if (string.IsNullOrEmpty(lrc)) return "";
+            var sb = new StringBuilder();
+            foreach (var line in lrc.Split('\n'))
+            {
+                var text = Regex.Replace(line, "^\\[[^\\]]*\\]", "").Trim();
+                if (text.Length > 0) sb.AppendLine(text);
+            }
+            return sb.ToString().Trim();
+        }
+
+        string TryGet(string url)
+        {
+            try
+            {
+                var req = (HttpWebRequest)WebRequest.Create(url);
+                req.Timeout = 12000;
+                req.ReadWriteTimeout = 12000;
+                req.UserAgent = "SoundCloudNeon/1.0 (desktop client)";
+                req.Accept = "application/json";
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                using (var stream = resp.GetResponseStream())
+                using (var reader = new StreamReader(stream, Encoding.UTF8))
+                    return reader.ReadToEnd();
+            }
+            catch (Exception ex) { LyrLog("lrclib GET failed: " + ex.Message); return null; }
         }
 
         const string LYRICS_JS =
@@ -868,7 +1131,7 @@ namespace SoundCloudNeon
             LyrLog("lyrics len=" + (text == null ? -1 : text.Length));
             if (string.IsNullOrEmpty(text)) return new LyricsResult { Error = "empty", Url = url };
             text = Regex.Replace(text, "\\n{3,}", "\n\n").Trim();
-            return new LyricsResult { Text = text, Url = url };
+            return new LyricsResult { Text = text, Url = url, Source = "genius" };
         }
 
         void LyrLog(string msg)
@@ -1192,6 +1455,109 @@ namespace SoundCloudNeon
                         lyr.IndexOf("Genius", StringComparison.OrdinalIgnoreCase) < 0) break;
                 }
                 try { File.WriteAllText(Path.Combine(outDir, "lyrics.txt"), lyr ?? "(none)", Encoding.UTF8); } catch { }
+
+                try
+                {
+                    var syncState = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
+                        "(function(){var on=document.querySelector('#scn-lyrics-body .scn-lyric.m-on');" +
+                        "return JSON.stringify({lines:document.querySelectorAll('#scn-lyrics-body .scn-lyric').length," +
+                        "active:on?on.textContent:null});})()"));
+                    File.WriteAllText(Path.Combine(outDir, "lyrics-sync.txt"), syncState ?? "null", Encoding.UTF8);
+                }
+                catch { }
+                SaveShot("lyrics-live.png");
+
+                // network check of the LRCLIB path, independent of the track
+                try
+                {
+                    var lr = await FetchLrclibAsync("Alan Walker", "Faded", 213);
+                    var lrTxt = lr == null ? "none"
+                        : "source=" + lr.Source + " synced=" + (lr.Lrc ?? "").Length + " plain=" + (lr.Text ?? "").Length +
+                          "\n" + (lr.Lrc ?? lr.Text ?? "").Substring(0, Math.Min(260, (lr.Lrc ?? lr.Text ?? "").Length));
+                    File.WriteAllText(Path.Combine(outDir, "lyrics-lrclib.txt"), lrTxt, Encoding.UTF8);
+                }
+                catch (Exception lex) { File.WriteAllText(Path.Combine(outDir, "lyrics-lrclib.txt"), "ERR " + lex.Message, Encoding.UTF8); }
+
+                // render a known synced sheet to verify highlighting and scrolling
+                if (string.IsNullOrEmpty(lyr) || lyr.Length < 80 || lyr.IndexOf("LRC", StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    var lrc = "[ti:Test]\n[00:00.00]First line of the sample\n[00:02.50]Second line lights up\n[00:05.00]Third line moves ahead\n[00:07.50]Fourth line follows\n[00:10.00]Fifth line stays in view\n[00:12.50]Sixth line ends the sheet";
+                    var payload = "{\"ok\":true,\"lrc\":" + JsonString(lrc) + ",\"text\":\"\",\"source\":\"lrclib\"}";
+                    try { await web.CoreWebView2.ExecuteScriptAsync("window.__SCN_TEST_LYRICS__&&window.__SCN_TEST_LYRICS__(" + payload + ")"); } catch { }
+                    await Task.Delay(1400);
+                    try
+                    {
+                        var state = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
+                            "(function(){var b=document.getElementById('scn-lyrics-body');var on=document.querySelector('#scn-lyrics-body .scn-lyric.m-on');" +
+                            "return JSON.stringify({lines:document.querySelectorAll('#scn-lyrics-body .scn-lyric').length," +
+                            "active:on?on.textContent:null,text:(b?b.innerText:'').slice(0,240)});})()"));
+                        File.WriteAllText(Path.Combine(outDir, "lyrics-sample.txt"), state ?? "null", Encoding.UTF8);
+                    }
+                    catch { }
+                    SaveShot("lyrics-sample.png");
+                }
+            }
+            if (uiProbe)
+            {
+                var outDirUi = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".auto");
+                // audio tab with the ten-band ladder
+                RunPageScript("(function(){var g=document.getElementById('scn-gear');if(g)g.click();" +
+                              "var t=document.querySelector('[data-tab=\"audio\"]');if(t)t.click();" +
+                              "var w=document.getElementById('scn-settings');if(w)w.scrollTop=0;return 1;})()");
+                await Task.Delay(1200);
+                SaveShot("ui-audio.png");
+                var eq = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
+                    "(function(){var n=document.querySelectorAll('.scn-eqbands input[data-eq]');var c=window.__SCN_AUDIO_CFG__;" +
+                    "return JSON.stringify({sliders:n.length,bands:c&&c.bands?c.bands:null,speed:c?c.speed:null,pitch:c?c.pitch:null});})()"));
+                File.WriteAllText(Path.Combine(outDirUi, "ui-audio.txt"), eq ?? "null", Encoding.UTF8);
+
+                // quick search overlay
+                RunPageScript("(function(){window.__SCN_SEARCH__&&window.__SCN_SEARCH__();return 1;})()");
+                await Task.Delay(700);
+                await web.CoreWebView2.ExecuteScriptAsync(
+                    "(function(){var i=document.getElementById('scn-search-input');if(i){i.value='subtronics';" +
+                    "i.dispatchEvent(new Event('input',{bubbles:true}));}return 1;})()");
+                await Task.Delay(2600);
+                SaveShot("ui-search.png");
+                var found = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
+                    "(function(){var rows=document.querySelectorAll('#scn-search-body [data-url]');" +
+                    "var arts=[];var nodes=document.querySelectorAll('#scn-search-body .scn-search__art');" +
+                    "for(var i=0;i<nodes.length;i++){arts.push(nodes[i].getAttribute('src'));}" +
+                    "return JSON.stringify({rows:rows.length,arts:arts});})()"));
+                File.WriteAllText(Path.Combine(outDirUi, "ui-search.txt"), found ?? "null", Encoding.UTF8);
+                RunPageScript("(function(){var b=document.querySelector('.scn-search [data-search-close]');if(b)b.click();return 1;})()");
+                await Task.Delay(500);
+
+                // dynamic island
+                SetIsland(true);
+                await Task.Delay(1800);
+                SaveShot("ui-island.png");
+                await SavePageShotAsync("ui-island-page.png");
+                var isl = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
+                    "(function(){var w=document.getElementById('scn-island');var c=w?w.querySelector('.scn-island__card'):null;" +
+                    "var r=w?w.getBoundingClientRect():null;var cr=c?c.getBoundingClientRect():null;" +
+                    "var pb=document.body.getBoundingClientRect();var ph=document.documentElement.getBoundingClientRect();" +
+                    "var t=document.createElement('div');t.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;background:#f00';document.body.appendChild(t);" +
+                    "var tr=t.getBoundingClientRect();document.body.removeChild(t);" +
+                    "return JSON.stringify({on:document.documentElement.classList.contains('scn-island')," +
+                    "title:(document.getElementById('scn-island-title')||{}).textContent||''," +
+                    "exists:!!w,disp:w?getComputedStyle(w).display:null,pos:w?getComputedStyle(w).position:null," +
+                    "bodyDisp:getComputedStyle(document.body).display,htmlDisp:getComputedStyle(document.documentElement).display," +
+                    "bodyRect:{w:pb.width,h:pb.height},htmlRect:{w:ph.width,h:ph.height},test:{w:tr.width,h:tr.height,pos:getComputedStyle(t).position}," +
+                    "rect:r?{x:r.x,y:r.y,w:r.width,h:r.height}:null," +
+                    "card:cr?{x:cr.x,y:cr.y,w:cr.width,h:cr.height,bg:getComputedStyle(c).backgroundImage.slice(0,40)}:null," +
+                    "vw:innerWidth,vh:innerHeight});})()"));
+                File.WriteAllText(Path.Combine(outDirUi, "ui-island.txt"), isl ?? "null", Encoding.UTF8);
+
+                // desktop widgets on top of the island
+                SetWidgets(true);
+                await Task.Delay(2500);
+                SaveShotWidgets("ui-widgets.png");
+                var wstate = (widgets != null && !widgets.IsDisposed && widgets.Visible) ? "visible" : "hidden";
+                File.WriteAllText(Path.Combine(outDirUi, "ui-widgets.txt"), wstate, Encoding.UTF8);
+                SetWidgets(false);
+                SetIsland(false);
+                await Task.Delay(900);
             }
             if (!barPinned)
             {
@@ -1214,6 +1580,15 @@ namespace SoundCloudNeon
                     "(function(){try{var c=window.__SCN_AUDIO_CFG__;if(!c)return 'no-cfg';" +
                     "c.fadeOut=6;c.fadeIn=6;c.xfade=true;window.__SCN_APPLY_AUDIO__();" +
                     "return JSON.stringify({out:c.fadeOut,inn:c.fadeIn,xf:c.xfade});}catch(e){return 'ERR '+e;}})()");
+
+                // pitch/speed must reach the native element and the deck
+                var rateState = UnescapeJson(await web.CoreWebView2.ExecuteScriptAsync(
+                    "(function(){try{var c=window.__SCN_AUDIO_CFG__;if(!c)return 'no-cfg';" +
+                    "c.speed=1.25;c.pitch=4;window.__SCN_APPLY_AUDIO__();" +
+                    "var m=window.__SCN_MEDIA__?window.__SCN_MEDIA__():null;" +
+                    "c.speed=1;c.pitch=0;window.__SCN_APPLY_AUDIO__();" +
+                    "return JSON.stringify({rate:m?m.rate:null,keep:m?m.keep:null});}catch(e){return 'ERR '+e;}})()"));
+                log.AppendLine("rate test: " + rateState);
 
                 // make sure the native player is actually running
                 await web.CoreWebView2.ExecuteScriptAsync(
@@ -1443,6 +1818,65 @@ namespace SoundCloudNeon
             {
                 File.WriteAllText(Path.Combine(outDir, "error.txt"), ex.ToString(), Encoding.UTF8);
             }
+        }
+
+        void SaveShot(string name)
+        {
+            try
+            {
+                var outDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".auto");
+                Directory.CreateDirectory(outDir);
+                var r = Bounds;
+                using (var bmp = new Bitmap(Math.Max(1, r.Width), Math.Max(1, r.Height)))
+                {
+                    bool printed = false;
+                    try { printed = Native.CaptureWindow(Handle, bmp); } catch { }
+                    if (!printed || IsMostlyBlack(bmp))
+                    {
+                        using (var g = Graphics.FromImage(bmp))
+                            g.CopyFromScreen(r.Location, Point.Empty, r.Size);
+                    }
+                    bmp.Save(Path.Combine(outDir, name), ImageFormat.Png);
+                }
+            }
+            catch { }
+        }
+
+        async Task SavePageShotAsync(string name)
+        {
+            try
+            {
+                var outDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".auto");
+                var json = await web.CoreWebView2.CallDevToolsProtocolMethodAsync("Page.captureScreenshot", "{\"format\":\"png\"}");
+                var b64 = ExtractJsonField(json, "data");
+                if (!string.IsNullOrEmpty(b64)) File.WriteAllBytes(Path.Combine(outDir, name), Convert.FromBase64String(b64));
+            }
+            catch (Exception ex)
+            {
+                try { File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".auto", "page-shot-error.txt"), ex.Message); } catch { }
+            }
+        }
+
+        void SaveShotWidgets(string name)
+        {
+            try
+            {
+                if (widgets == null || widgets.IsDisposed) return;
+                var outDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ".auto");
+                var r = widgets.Bounds;
+                using (var bmp = new Bitmap(Math.Max(1, r.Width), Math.Max(1, r.Height)))
+                {
+                    bool printed = false;
+                    try { printed = Native.CaptureWindow(widgets.Handle, bmp); } catch { }
+                    if (!printed || IsMostlyBlack(bmp))
+                    {
+                        using (var g = Graphics.FromImage(bmp))
+                            g.CopyFromScreen(r.Location, Point.Empty, r.Size);
+                    }
+                    bmp.Save(Path.Combine(outDir, name), ImageFormat.Png);
+                }
+            }
+            catch { }
         }
 
         static bool IsMostlyBlack(Bitmap bmp)

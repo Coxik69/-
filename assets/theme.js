@@ -122,9 +122,26 @@
       lookScheme: 'Цветовая схема', lookSchemeSub: 'акценты и фон интерфейса',
       low: 'Низкие', mid: 'Средние', high: 'Высокие',
       flat: 'Плоско', bass: 'Басы', vocal: 'Вокал', edm: 'Электро',
-      eqTitle: 'Эквалайзер', eqSub: 'живая амплитудно-частотная кривая',
+      presetNightcore: 'Найткор', presetLofi: 'Ло-фай', presetRock: 'Рок', presetClub: 'Клуб',
+      eqTitle: 'Эквалайзер', eqSub: '10 полос, живая амплитудно-частотная кривая',
+      playbackTitle: 'Скорость и тон', playbackSub: 'темп и высота звука',
+      speedLabel: 'Скорость', pitchLabel: 'Тон',
+      pitchValue: 'полутона', speedValue: '×',
+      pitchHint: 'Тон сдвигает высоту вместе с темпом, как в найткоре. Нулевой тон — обычная скорость с сохранением высоты.',
       fadeTitle: 'Переход между треками', fadeSub: 'отдельно затухание и нарастание',
       fadeOutLabel: 'Затухание', fadeInLabel: 'Нарастание',
+      curveTitle: 'Кривая перехода', curveSub: 'как перетекает громкость',
+      curveEqual: 'Equal-power', curveLinear: 'Линейная', curveS: 'S-кривая',
+      smartLabel: 'Умный переход', smartSub: 'длина окна подбирается по BPM',
+      analysisIdle: 'BPM и тональность появятся после нескольких секунд воспроизведения',
+      bpmLabel: 'BPM', keyLabel: 'тональность', analysisOn: 'анализ',
+      searchTitle: 'Быстрый поиск', searchPh: 'Трек, артист или ссылка…',
+      searchHint: 'Ctrl+K — открыть · ↑↓ — выбрать · Enter — перейти',
+      searchEmpty: 'Ничего не найдено', searchHistory: 'Недавние запросы',
+      searchTracks: 'Треки', searchPeople: 'Артисты', searchClear: 'Очистить',
+      islandTitle: 'Свернуть в остров', islandExpand: 'Развернуть',
+      islandLive: 'Сейчас играет', islandHide: 'В панель задач', widgetsTitle: 'Виджеты на рабочем столе',
+      widgetsSub: 'часы, текущий трек и статистика дня',
       crossfade: 'Плавный переход', off: 'выкл', secSuffix: ' с', db: 'дБ',
       xfadeLabel: 'Наложение треков',
       xfadeSub: 'следующий трек входит поверх текущего',
@@ -161,9 +178,26 @@
       lookScheme: 'Colour scheme', lookSchemeSub: 'accents and interface background',
       low: 'Bass', mid: 'Mid', high: 'Treble',
       flat: 'Flat', bass: 'Bass', vocal: 'Vocal', edm: 'EDM',
-      eqTitle: 'Equalizer', eqSub: 'live frequency response',
+      presetNightcore: 'Nightcore', presetLofi: 'Lo-fi', presetRock: 'Rock', presetClub: 'Club',
+      eqTitle: 'Equalizer', eqSub: '10 bands, live frequency response',
+      playbackTitle: 'Speed and pitch', playbackSub: 'tempo and pitch of the sound',
+      speedLabel: 'Speed', pitchLabel: 'Pitch',
+      pitchValue: 'semitones', speedValue: '×',
+      pitchHint: 'Pitch shifts the height together with the tempo, like nightcore. Zero pitch keeps the key while changing speed.',
       fadeTitle: 'Track transition', fadeSub: 'fade-out and fade-in separately',
       fadeOutLabel: 'Fade out', fadeInLabel: 'Fade in',
+      curveTitle: 'Crossfade curve', curveSub: 'how the volume flows over',
+      curveEqual: 'Equal-power', curveLinear: 'Linear', curveS: 'S-curve',
+      smartLabel: 'Smart transition', smartSub: 'the window length follows the BPM',
+      analysisIdle: 'BPM and key appear after a few seconds of playback',
+      bpmLabel: 'BPM', keyLabel: 'key', analysisOn: 'analysis',
+      searchTitle: 'Quick search', searchPh: 'Track, artist or link…',
+      searchHint: 'Ctrl+K — open · ↑↓ — select · Enter — go',
+      searchEmpty: 'Nothing found', searchHistory: 'Recent searches',
+      searchTracks: 'Tracks', searchPeople: 'Artists', searchClear: 'Clear',
+      islandTitle: 'Collapse to island', islandExpand: 'Expand',
+      islandLive: 'Now playing', islandHide: 'To taskbar', widgetsTitle: 'Desktop widgets',
+      widgetsSub: 'clock, current track and today\'s stats',
       crossfade: 'Smooth transition', off: 'off', secSuffix: ' s', db: 'dB',
       xfadeLabel: 'Overlap tracks',
       xfadeSub: 'the next track rises over the current one',
@@ -217,7 +251,7 @@
   }
 
   function loadLook() {
-    var d = { scheme: 'neon', photo: '', blur: 18, dim: 55 };
+    var d = { scheme: 'neon', photo: '', blur: 18, dim: 55, widgets: false };
     try {
       var raw = localStorage.getItem(LOOK_KEY);
       if (raw) {
@@ -226,6 +260,7 @@
         if (typeof o.photo === 'string' && o.photo.indexOf('data:image/') === 0) d.photo = o.photo;
         var b = Number(o.blur); if (isFinite(b)) d.blur = Math.max(0, Math.min(40, b));
         var m = Number(o.dim); if (isFinite(m)) d.dim = Math.max(0, Math.min(85, m));
+        d.widgets = o.widgets === true;
       }
     } catch (e) { }
     return d;
@@ -282,6 +317,15 @@
       if (img) img.style.backgroundImage = lookCfg.photo ? 'url("' + lookCfg.photo + '")' : 'none';
     }
     postBar();
+    postWidgetsSetting();
+  }
+
+  function postWidgetsSetting() {
+    try {
+      if (window.chrome && chrome.webview && chrome.webview.postMessage) {
+        chrome.webview.postMessage('scnwidgets|' + (lookCfg.widgets ? '1' : '0'));
+      }
+    } catch (e) { }
   }
 
   /* Diagnostics / probe hooks. */
@@ -354,6 +398,8 @@
     for (var i = 0; i < chips.length; i++) {
       chips[i].classList.toggle('m-on', chips[i].getAttribute('data-scheme') === lookCfg.scheme);
     }
+    var wg = wrap.querySelector('input[data-toggle="widgets"]');
+    if (wg) wg.checked = !!lookCfg.widgets;
   }
 
   function applyLang() {
@@ -380,6 +426,10 @@
      effort: if the page changes shape, playback stays untouched.
      ============================================================ */
   var AUDIO_KEY = 'scn-audio-v1';
+  var EQ_FREQS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+  var EQ_SHORT = ['31', '62', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
+  var CURVES = ['equal', 'linear', 's'];
+  var FLAT_BANDS = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   var audioCfg = loadAudioCfg();
   var audio = { ctx: null, chain: null, fadeOut: false, fadeAt: 0, advancing: false, lastKey: '', simRemain: -1 };
 
@@ -395,16 +445,41 @@
     return Math.max(0, Math.min(12, Math.round(v)));
   }
 
+  function clampSpeed(v) {
+    v = Number(v);
+    if (!isFinite(v)) return 1;
+    return Math.max(0.5, Math.min(2, Math.round(v * 100) / 100));
+  }
+
+  function clampPitch(v) {
+    v = Number(v);
+    if (!isFinite(v)) return 0;
+    return Math.max(-12, Math.min(12, Math.round(v)));
+  }
+
   function loadAudioCfg() {
-    var d = { bass: 0, mid: 0, treble: 0, fadeOut: 4, fadeIn: 3, xfade: true };
+    var d = {
+      bands: FLAT_BANDS.slice(), speed: 1, pitch: 0,
+      curve: 'equal', smart: false,
+      fadeOut: 4, fadeIn: 3, xfade: true
+    };
     try {
       var raw = localStorage.getItem(AUDIO_KEY);
       if (raw) {
         var o = JSON.parse(raw) || {};
         d.xfade = o.xfade !== false;
-        d.bass = clampDb(o.bass);
-        d.mid = clampDb(o.mid);
-        d.treble = clampDb(o.treble);
+        if (o.bands && o.bands.length === 10) {
+          for (var i = 0; i < 10; i++) d.bands[i] = clampDb(o.bands[i]);
+        } else {
+          // migrate the old three-band setting onto the new ladder
+          var b = clampDb(o.bass), m = clampDb(o.mid), h = clampDb(o.treble);
+          d.bands = [b, b, b * 0.6, m * 0.4, m, m, m, h * 0.5, h, h];
+          for (var j = 0; j < 10; j++) d.bands[j] = clampDb(d.bands[j]);
+        }
+        d.speed = o.speed != null ? clampSpeed(o.speed) : 1;
+        d.pitch = o.pitch != null ? clampPitch(o.pitch) : 0;
+        d.curve = CURVES.indexOf(o.curve) >= 0 ? o.curve : 'equal';
+        d.smart = o.smart === true;
         var legacy = o.crossfade != null ? clampSec(o.crossfade) : null;
         d.fadeOut = o.fadeOut != null ? clampSec(o.fadeOut) : (legacy != null ? legacy : 4);
         d.fadeIn = o.fadeIn != null ? clampSec(o.fadeIn) : (legacy != null ? legacy : 3);
@@ -440,16 +515,20 @@
         if (!ctx) return null;
         if (ctx.__scnChain) return ctx.__scnChain;
         try {
-          var low = ctx.createBiquadFilter();
-          low.type = 'lowshelf';
-          low.frequency.value = 120;
-          var mid = ctx.createBiquadFilter();
-          mid.type = 'peaking';
-          mid.frequency.value = 1000;
-          mid.Q.value = 0.9;
-          var high = ctx.createBiquadFilter();
-          high.type = 'highshelf';
-          high.frequency.value = 7000;
+          var bands = [], prev = null;
+          for (var bi = 0; bi < EQ_FREQS.length; bi++) {
+            var f = ctx.createBiquadFilter();
+            f.type = (bi === 0) ? 'lowshelf' : (bi === EQ_FREQS.length - 1 ? 'highshelf' : 'peaking');
+            f.frequency.value = bi === 0 ? 60 : (bi === EQ_FREQS.length - 1 ? 12000 : EQ_FREQS[bi]);
+            f.Q.value = 1.1;
+            f.gain.value = 0;
+            bands.push(f);
+            if (prev) prev.connect(f);
+            prev = f;
+          }
+          var low = bands[0];
+          var mid = bands[5];
+          var high = bands[9];
           var limiter = ctx.createDynamicsCompressor();
           limiter.threshold.value = -1.5;
           limiter.knee.value = 0;
@@ -462,25 +541,27 @@
           nativeGain.gain.value = 1;
           var analyser = null;
           nativeGain.connect(low);
-          low.connect(mid);
-          mid.connect(high);
           high.connect(limiter);
           limiter.connect(master);
           try {
             analyser = ctx.createAnalyser();
-            analyser.fftSize = 1024;
-            analyser.smoothingTimeConstant = 0.82;
+            analyser.fftSize = 2048;
+            analyser.smoothingTimeConstant = 0.8;
             origConnect.call(master, analyser);
             origConnect.call(analyser, ctx.destination);
           } catch (e) {
             analyser = null;
             origConnect.call(master, ctx.destination);
           }
-          ctx.__scnChain = { low: low, mid: mid, high: high, limiter: limiter, master: master, nativeGain: nativeGain, analyser: analyser };
+          ctx.__scnChain = {
+            bands: bands, low: low, mid: mid, high: high,
+            limiter: limiter, master: master, nativeGain: nativeGain, analyser: analyser
+          };
           audio.ctx = ctx;
           audio.chain = ctx.__scnChain;
           audio.analyser = analyser;
           applyEq();
+          applyRate();
         } catch (e) { }
         return ctx.__scnChain || null;
       }
@@ -501,15 +582,261 @@
 // DUAL DECK CROSSFADE v2 — агрессивный mute нативного плеера,
 // корректный порядок play→ramp, предзагрузка деков.
 // ============================================================
+  /* ============================================================
+     BPM / KEY ESTIMATE — a coarse real-time analysis of the master
+     bus. It never changes playback; it only feeds the smart
+     crossfade window and the little readout in the audio settings.
+     ============================================================ */
+  var ANALYSIS_KEY = 'scn-analysis-v1';
+  var NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  var KRUM_MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+  var KRUM_MINOR = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+  var analysis = {
+    bpm: 0, key: '', conf: 0, buffer: [], lastRms: 0,
+    chroma: new Float32Array(12), chromaN: 0, keyAt: 0, bpmAt: 0,
+    track: '', td: null, freq: null, lastKeyAt: 0
+  };
+
+  function analysisMap() {
+    try { return JSON.parse(localStorage.getItem(ANALYSIS_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+
+  function analysisSave() {
+    var key = trackKey();
+    if (!key || (!analysis.bpm && !analysis.key)) return;
+    try {
+      var map = analysisMap();
+      map[key] = { bpm: analysis.bpm || 0, key: analysis.key || '' };
+      var keys = Object.keys(map);
+      if (keys.length > 800) { for (var i = 0; i < keys.length - 800; i++) delete map[keys[i]]; }
+      localStorage.setItem(ANALYSIS_KEY, JSON.stringify(map));
+    } catch (e) { }
+  }
+
+  function analysisBpm() {
+    if (analysis.bpm > 0) return analysis.bpm;
+    var hit = analysisMap()[trackKey()];
+    return hit && hit.bpm ? hit.bpm : 0;
+  }
+
+  function analysisReset() {
+    analysis.buffer = [];
+    analysis.lastRms = 0;
+    analysis.chroma = new Float32Array(12);
+    analysis.chromaN = 0;
+    analysis.bpm = 0;
+    analysis.key = '';
+    analysis.conf = 0;
+    analysis.track = trackKey();
+    analysis.lastKeyAt = 0;
+    var hit = analysisMap()[analysis.track];
+    if (hit) { analysis.bpm = hit.bpm || 0; analysis.key = hit.key || ''; }
+    syncAnalysis();
+  }
+
+  function syncAnalysis() {
+    var box = document.getElementById('scn-analysis');
+    if (!box) return;
+    var bpm = analysisBpm();
+    var key = analysis.key || '';
+    if (!bpm && !key) {
+      box.innerHTML = '<span class="scn-analysis__idle">' + t('analysisIdle') + '</span>';
+      return;
+    }
+    var bits = [];
+    if (bpm) bits.push('<span class="scn-analysis__tag">' + t('bpmLabel') + ' <b>≈' + bpm + '</b></span>');
+    if (key) bits.push('<span class="scn-analysis__tag">' + t('keyLabel') + ' <b>' + key + '</b></span>');
+    box.innerHTML = bits.join('') + (analysis.conf > 0 ? '<em>' + t('analysisOn') + ' ' + Math.round(analysis.conf * 100) + '%</em>' : '');
+  }
+
+  function sampleAnalysis() {
+    if (!audio.analyser || !audio.ctx || !isPlaying()) return;
+    var now = Date.now();
+    if (now - analysis.keyAt < 260) return;
+    analysis.keyAt = now;
+    try {
+      var a = audio.analyser;
+      if (!analysis.td || analysis.td.length !== a.fftSize) analysis.td = new Float32Array(a.fftSize);
+      a.getFloatTimeDomainData(analysis.td);
+      var sum = 0, n = analysis.td.length;
+      for (var i = 0; i < n; i += 2) sum += analysis.td[i] * analysis.td[i];
+      var rms = Math.sqrt(sum / Math.max(1, n / 2));
+      var onset = Math.max(0, rms - analysis.lastRms * 1.06);
+      analysis.lastRms = rms;
+      var key = trackKey();
+      if (key && key !== analysis.track) analysisReset();
+      if (rms > 0.002) analysis.buffer.push({ t: now, e: onset, r: rms });
+      var cut = now - 14000;
+      while (analysis.buffer.length && analysis.buffer[0].t < cut) analysis.buffer.shift();
+      if (analysis.buffer.length > 60 && now - analysis.bpmAt > 2000) {
+        analysis.bpmAt = now;
+        estimateBpm();
+      }
+
+      // chroma for the key readout
+      if (!analysis.freq || analysis.freq.length !== a.frequencyBinCount) analysis.freq = new Uint8Array(a.frequencyBinCount);
+      a.getByteFrequencyData(analysis.freq);
+      var nyq = audio.ctx.sampleRate / 2;
+      var bins = analysis.freq.length;
+      for (var b = 1; b < bins; b++) {
+        var hz = b * nyq / bins;
+        if (hz < 55 || hz > 2600) continue;
+        var pc = Math.round(12 * Math.log(hz / 440) / Math.LN2) % 12;
+        if (pc < 0) pc += 12;
+        analysis.chroma[pc] += (analysis.freq[b] / 255);
+      }
+      analysis.chromaN++;
+      if (analysis.chromaN >= 80 && now - analysis.keyAt > 900 && now - analysis.lastKeyAt > 8000) {
+        analysis.lastKeyAt = now;
+        estimateKey();
+      }
+    } catch (e) { }
+  }
+
+  function estimateBpm() {
+    var env = analysis.buffer;
+    if (env.length < 40) return;
+    var t0 = env[0].t, t1 = env[env.length - 1].t;
+    var span = Math.max(1, t1 - t0);
+    var dt = 0.04;
+    var n = Math.max(32, Math.min(600, Math.round(span / 1000 / dt)));
+    var grid = new Float32Array(n);
+    for (var i = 0; i < env.length; i++) {
+      var idx = Math.round((env[i].t - t0) / 1000 / dt);
+      if (idx >= 0 && idx < n) {
+        var w = Math.max(0, 1 - Math.abs((env[i].t - t0) / 1000 / dt - idx));
+        grid[idx] += env[i].e * w;
+      }
+    }
+    var mean = 0;
+    for (var g = 0; g < n; g++) mean += grid[g];
+    mean /= n;
+    if (mean < 1e-5) return;
+
+    var best = 0, bestScore = -1;
+    for (var bpm = 70; bpm <= 185; bpm += 0.5) {
+      var lag = Math.round((60 / bpm) / dt);
+      if (lag < 2 || lag >= n - 8) continue;
+      var s = 0, cnt = 0;
+      for (var j = lag; j < n; j++) { s += grid[j] * grid[j - lag]; cnt++; }
+      if (!cnt) continue;
+      var score = s / cnt;
+      if (score > bestScore) { bestScore = score; best = bpm; }
+    }
+    if (best <= 0) return;
+    // prefer the musically common 80-160 window when the octave is ambiguous
+    if (best > 160) best /= 2;
+    if (best < 80) best *= 2;
+    var pct = Math.round(best);
+    if (pct < 70 || pct > 190) return;
+    var conf = Math.min(1, bestScore / (mean * mean * 30 + 1e-9));
+    if (conf < 0.18) return;
+    if (analysis.bpm && Math.abs(analysis.bpm - pct) <= 2) analysis.bpm = Math.round((analysis.bpm + pct) / 2);
+    else analysis.bpm = pct;
+    analysis.conf = Math.max(analysis.conf * 0.7, Math.min(1, conf));
+    analysisSave();
+    syncAnalysis();
+  }
+
+  function estimateKey() {
+    var c = analysis.chroma;
+    var total = 0, i;
+    for (i = 0; i < 12; i++) total += c[i];
+    if (total <= 0) return;
+    var norm = [];
+    for (i = 0; i < 12; i++) norm[i] = c[i] / total;
+    var best = -1, bestName = '', bestMode = '';
+    for (var root = 0; root < 12; root++) {
+      for (var mode = 0; mode < 2; mode++) {
+        var prof = mode === 0 ? KRUM_MAJOR : KRUM_MINOR;
+        var mp = 0, mc = 0;
+        for (i = 0; i < 12; i++) mp += prof[i];
+        mp /= 12;
+        for (i = 0; i < 12; i++) mc += norm[i];
+        mc /= 12;
+        var num = 0, da = 0, db = 0;
+        for (i = 0; i < 12; i++) {
+          var a = prof[(i - root + 12) % 12] - mp;
+          var b = norm[i] - mc;
+          num += a * b; da += a * a; db += b * b;
+        }
+        var corr = (da > 0 && db > 0) ? num / Math.sqrt(da * db) : 0;
+        if (corr > best) { best = corr; bestName = NOTE_NAMES[root]; bestMode = mode === 0 ? 'maj' : 'min'; }
+      }
+    }
+    if (best < 0.15) return;
+    var key = bestName + ' ' + bestMode;
+    if (key !== analysis.key) {
+      analysis.key = key;
+      analysisSave();
+      syncAnalysis();
+    }
+    analysis.chroma = new Float32Array(12);
+    analysis.chromaN = 0;
+  }
+
+  if (typeof window !== 'undefined') {
+    window.__SCN_ANALYSIS__ = function () {
+      return { bpm: analysis.bpm || analysisBpm(), key: analysis.key || '', conf: analysis.conf, track: trackKey() };
+    };
+    setInterval(function () { try { sampleAnalysis(); } catch (e) { } }, 40);
+  }
   function applyEq() {
     var c = audio.chain, ctx = audio.ctx;
     if (!c || !ctx) return;
     try {
       var t = ctx.currentTime;
-      c.low.gain.setTargetAtTime(audioCfg.bass, t, 0.04);
-      c.mid.gain.setTargetAtTime(audioCfg.mid, t, 0.04);
-      c.high.gain.setTargetAtTime(audioCfg.treble, t, 0.04);
+      if (c.bands) {
+        for (var i = 0; i < c.bands.length; i++) {
+          c.bands[i].gain.setTargetAtTime(audioCfg.bands[i] || 0, t, 0.04);
+        }
+      } else {
+        c.low.gain.setTargetAtTime(audioCfg.bands[0] || 0, t, 0.04);
+        c.mid.gain.setTargetAtTime(audioCfg.bands[5] || 0, t, 0.04);
+        c.high.gain.setTargetAtTime(audioCfg.bands[9] || 0, t, 0.04);
+      }
     } catch (e) { }
+  }
+
+  /* Playback speed and pitch. Native media and the crossfade deck get the
+     same rate; `preservesPitch` stays on while the pitch is neutral, so a
+     speed change keeps the key. Any pitch shift goes through the rate like a
+     classic nightcore edit. */
+  function rateFor() {
+    var r = clampSpeed(audioCfg.speed) * Math.pow(2, clampPitch(audioCfg.pitch) / 12);
+    return Math.max(0.25, Math.min(4, r));
+  }
+
+  function applyRate() {
+    var r = rateFor();
+    var keep = clampPitch(audioCfg.pitch) === 0;
+    var els = [];
+    try { var nm = nativeMedia(); if (nm) els.push(nm); } catch (e) { }
+    try { if (xf && xf.deck) els.push(xf.deck); } catch (e) { }
+    for (var i = 0; i < els.length; i++) {
+      try {
+        els[i].defaultPlaybackRate = r;
+        els[i].playbackRate = r;
+        els[i].preservesPitch = keep;
+        els[i].mozPreservesPitch = keep;
+        els[i].webkitPreservesPitch = keep;
+      } catch (e) { }
+    }
+  }
+
+  function userVolume() {
+    try {
+      var s = document.querySelector('.volume__sliderWrapper');
+      if (s) {
+        var v = parseFloat(s.getAttribute('aria-valuenow'));
+        if (isFinite(v)) return Math.max(0.0001, Math.min(1, v));
+      }
+    } catch (e) { }
+    try {
+      var el = nativeMedia();
+      if (el && isFinite(el.volume)) return Math.max(0.0001, Math.min(1, el.volume));
+    } catch (e) { }
+    return 1;
   }
 
   function gainNode() {
@@ -530,28 +857,41 @@
     } catch (e) { }
   }
 
-  /* True equal-power fade: a falling gain follows cos(pi*x/2) and a rising one
-     follows sin(pi*x/2). Their squares sum to 1, so two tracks summed on the
-     bus keep constant perceived loudness instead of dipping ~3 dB in the middle
-     the way a linear (or half-cosine) ramp does. */
+  /* Crossfade curves: equal-power keeps the perceived loudness flat when two
+     tracks overlap, linear is the classic radio fade and the S-curve eases in
+     and out. */
+  function curveShape(x, rising) {
+    x = Math.max(0, Math.min(1, x));
+    if (audioCfg.curve === 'linear') return rising ? x : 1 - x;
+    if (audioCfg.curve === 's') {
+      var s = x * x * (3 - 2 * x);
+      return rising ? s : 1 - s;
+    }
+    return rising ? Math.sin(Math.PI * x / 2) : 1 - Math.cos(Math.PI * x / 2);
+  }
+
+  function rampGain(g, from, target, seconds) {
+    if (!g || !audio.ctx) return;
+    var t = audio.ctx.currentTime;
+    from = Math.max(0.0001, Math.min(1, from));
+    target = Math.max(0.0001, Math.min(1, target));
+    try { g.cancelScheduledValues(t); } catch (e) { }
+    if (!(seconds > 0)) { try { g.setValueAtTime(target, t); } catch (e) { } return; }
+    var rising = target > from;
+    var n = 72, curve = new Float32Array(n);
+    for (var i = 0; i < n; i++) {
+      curve[i] = Math.max(0.0001, from + (target - from) * curveShape(i / (n - 1), rising));
+    }
+    try { g.setValueCurveAtTime(curve, t, seconds); }
+    catch (e) { try { g.setValueAtTime(from, t); g.linearRampToValueAtTime(target, t + seconds); } catch (e2) { } }
+  }
+
   function fadeMaster(value, seconds) {
     var c = audio.chain, ctx = audio.ctx, node = gainNode();
     if (!c || !ctx || !node) return;
     try {
-      var g = node.gain, t = ctx.currentTime;
-      var from = Math.max(0.0001, Math.min(1, g.value));
-      var target = Math.max(0.0001, Math.min(1, value));
-      g.cancelScheduledValues(t);
-      if (seconds <= 0) { g.setValueAtTime(target, t); return; }
-      var rising = target > from;
-      var n = 72, curve = new Float32Array(n);
-      for (var i = 0; i < n; i++) {
-        var x = i / (n - 1);
-        var s = rising ? Math.sin(Math.PI * x / 2) : 1 - Math.cos(Math.PI * x / 2);
-        curve[i] = Math.max(0.0001, from + (target - from) * s);
-      }
-      try { g.setValueCurveAtTime(curve, t, seconds); }
-      catch (e) { g.setValueAtTime(from, t); g.linearRampToValueAtTime(target, t + seconds); }
+      var g = node.gain;
+      rampGain(g, g.value, value, seconds);
     } catch (e) { }
   }
 
@@ -708,6 +1048,7 @@
       xf.src = ctx.createMediaElementSource(xf.deck);
       xf.gain = ctx.createGain();
       xf.gain.gain.value = 0.0001;
+      try { xf.deck.volume = 1; } catch (e) { }
       xf.src.connect(xf.gain);
       xf.gain.connect(chain.low);
       audio.deckGain = xf.gain;
@@ -719,20 +1060,8 @@
     var ctx = audio.ctx;
     if (!ctx || !xf.gain) return;
     try {
-      var g = xf.gain.gain, t = ctx.currentTime;
-      var from = Math.max(0.0001, Math.min(1, g.value));
-      var target = Math.max(0.0001, Math.min(1, value));
-      g.cancelScheduledValues(t);
-      if (seconds <= 0) { g.setValueAtTime(target, t); return; }
-      var rising = target > from;
-      var n = 72, curve = new Float32Array(n);
-      for (var i = 0; i < n; i++) {
-        var x = i / (n - 1);
-        var s = rising ? Math.sin(Math.PI * x / 2) : 1 - Math.cos(Math.PI * x / 2);
-        curve[i] = Math.max(0.0001, from + (target - from) * s);
-      }
-      try { g.setValueCurveAtTime(curve, t, seconds); }
-      catch (e) { g.setValueAtTime(from, t); g.linearRampToValueAtTime(target, t + seconds); }
+      var g = xf.gain.gain;
+      rampGain(g, g.value, value, seconds);
     } catch (e) { }
   }
 
@@ -793,13 +1122,13 @@
   }
 
   function scnPrepareOutgoing() {
-    if (!audioCfg.xfade || audioCfg.fadeIn <= 0 || audioCfg.fadeOut <= 0) return;
+    if (!audioCfg.xfade) return;
+    var D = xfDuration();
+    if (D <= 0) return;
     if (xf.active) return;
     if (!isPlaying()) return;
     var p = progress();
     if (!p) return;
-    var D = Math.min(audioCfg.fadeOut, audioCfg.fadeIn);
-    if (D <= 0) return;
     if (p.remain > D + 20) return;          // buffer the last seconds in advance
     if (xf.holdUntil && Date.now() < xf.holdUntil) return;
     var href = scnCurrentHref();
@@ -847,7 +1176,7 @@
     if (!nm || !xf.deck || !xf.ready) return false;
     if (!canNext()) return false;
     if (!scnWireDeck() || !xf.gain) return false;
-    var D = Math.min(audioCfg.fadeOut, audioCfg.fadeIn);
+    var D = xfDuration();
     if (D <= 0) return false;
     var dur = Math.max(0.35, Math.min(D, remain - 0.1));
     xf.stopToken++;
@@ -882,7 +1211,7 @@
       } catch (e) { }
       xf.swapped = true;
       xf.swapAt = Date.now();
-      fadeDeck(1, 0.03);
+      fadeDeck(userVolume(), 0.03);
       fadeMaster(0.0001, 0.03);
       try {
         var nx = document.querySelector('.playControls__next');
@@ -982,6 +1311,9 @@
       now: isFinite(el.currentTime) ? +el.currentTime.toFixed(2) : null,
       paused: !!el.paused,
       ready: el.readyState,
+      rate: isFinite(el.playbackRate) ? el.playbackRate : null,
+      keep: el.preservesPitch !== false,
+      vol: isFinite(el.volume) ? el.volume : null,
       src: (el.currentSrc || el.src || '').slice(0, 60)
     };
   };
@@ -1004,6 +1336,18 @@
     var max = parseFloat(w.getAttribute('aria-valuemax'));
     if (!isFinite(now) || !isFinite(max) || max <= 0) return null;
     return { now: now, max: max, remain: max - now };
+  }
+
+  /* Smart mode turns the short manual window into a whole number of bars of
+     the outgoing track, so the blend lands on the beat grid. */
+  function xfDuration() {
+    var D = Math.min(audioCfg.fadeOut, audioCfg.fadeIn);
+    if (!audioCfg.smart) return D;
+    var bpm = analysisBpm();
+    if (!(bpm > 50)) return D;
+    var bars = 4;
+    var s = Math.round(bars * 4 * 60 / bpm);
+    return Math.max(2, Math.min(12, s));
   }
 
   function trackKey() {
@@ -1030,6 +1374,8 @@
       audio.fadeOut = false;
       audio.advancing = false;
       audio.fadeAt = 0;
+      applyRate();
+      analysisReset();
       if (xf.active) {
         if (xf.phase === 'swap' && xf.swapped) {
           // the native player has the next track: fade it in once it plays
@@ -1053,6 +1399,7 @@
       return;
     }
     if (key) audio.lastKey = key;
+    if (key && analysis.track !== key) analysisReset();
     if (!audio.chain) return;
 
     if (!playing) {
@@ -1078,6 +1425,11 @@
         return;
       }
       if (xf.phase === 'out') {
+        // follow the site volume while the deck carries the sound
+        try {
+          var uvNow = userVolume();
+          if (xf.gain && Math.abs(xf.gain.gain.value - uvNow) > 0.02) xf.gain.gain.value = uvNow;
+        } catch (e) { }
         if (Date.now() - xf.startedAt > xf.dur * 1000 + 300) scnEndXFade();
         return;
       }
@@ -1145,7 +1497,10 @@
   installAudioHook();
   window.__SCN_AUDIO__ = audio;
   window.__SCN_AUDIO_CFG__ = audioCfg;
-  window.__SCN_APPLY_AUDIO__ = function () { saveAudioCfg(); applyEq(); };
+  window.__SCN_APPLY_AUDIO__ = function () { saveAudioCfg(); applyEq(); applyRate(); syncAnalysis(); };
+  window.__SCN_ANALYSIS__ = window.__SCN_ANALYSIS__ || function () {
+    return { bpm: analysisBpm(), key: analysis.key || '', conf: analysis.conf, track: trackKey() };
+  };
   window.__SCN_SIM_REMAIN__ = function (v) { audio.simRemain = (typeof v === 'number' && v >= 0) ? v : -1; };
 
   function R() { return document.documentElement; }
@@ -1393,21 +1748,38 @@
   function syncSettings() {
     var wrap = document.getElementById('scn-settings');
     if (!wrap) return;
-    ['bass', 'mid', 'treble', 'fadeOut', 'fadeIn'].forEach(function (field) {
+    ['fadeOut', 'fadeIn'].forEach(function (field) {
       var inp = wrap.querySelector('input[data-band="' + field + '"]');
       var lab = wrap.querySelector('[data-val="' + field + '"]');
       if (inp) inp.value = String(audioCfg[field]);
-      if (!lab) return;
-      if (field === 'fadeOut' || field === 'fadeIn') {
-        lab.textContent = audioCfg[field] > 0 ? audioCfg[field] + t('secSuffix') : t('off');
-      } else {
-        lab.textContent = (audioCfg[field] > 0 ? '+' : '') + audioCfg[field] + ' ' + t('db');
-      }
+      if (lab) lab.textContent = audioCfg[field] > 0 ? audioCfg[field] + t('secSuffix') : t('off');
     });
+    var eqs = wrap.querySelectorAll('input[data-eq]');
+    for (var i = 0; i < eqs.length; i++) {
+      var idx = Number(eqs[i].getAttribute('data-eq')) || 0;
+      eqs[i].value = String(audioCfg.bands[idx] || 0);
+      var v = wrap.querySelector('[data-eqval="' + idx + '"]');
+      if (v) v.textContent = (audioCfg.bands[idx] > 0 ? '+' : '') + (audioCfg.bands[idx] || 0);
+    }
+    var sp = wrap.querySelector('input[data-play="speed"]');
+    var spv = wrap.querySelector('[data-playval="speed"]');
+    if (sp) sp.value = String(audioCfg.speed);
+    if (spv) spv.textContent = Number(audioCfg.speed).toFixed(2) + '×';
+    var pi = wrap.querySelector('input[data-play="pitch"]');
+    var piv = wrap.querySelector('[data-playval="pitch"]');
+    if (pi) pi.value = String(audioCfg.pitch);
+    if (piv) piv.textContent = (audioCfg.pitch > 0 ? '+' : '') + audioCfg.pitch + ' ' + t('pitchValue');
+    var curveBtns = wrap.querySelectorAll('[data-curve]');
+    for (var c = 0; c < curveBtns.length; c++) {
+      curveBtns[c].classList.toggle('m-on', curveBtns[c].getAttribute('data-curve') === audioCfg.curve);
+    }
+    var smart = wrap.querySelector('input[data-toggle="smart"]');
+    if (smart) smart.checked = !!audioCfg.smart;
     drawEqGraph();
     drawFadeGraph();
     var xcb = wrap.querySelector('input[data-toggle="xfade"]');
     if (xcb) xcb.checked = !!audioCfg.xfade;
+    syncAnalysis();
     syncLook();
   }
 
@@ -1449,24 +1821,24 @@
     var n = 150;
     var freqs = new Float32Array(n);
     for (i = 0; i < n; i++) freqs[i] = 30 * Math.pow(16000 / 30, i / (n - 1));
-    var ml = new Float32Array(n), mm = new Float32Array(n), mh = new Float32Array(n);
-    var pl = new Float32Array(n), pm = new Float32Array(n), ph = new Float32Array(n);
-    var live = false;
-    if (audio.chain) {
+    var mags = null, phases = null;
+    if (audio.chain && audio.chain.bands) {
       try {
-        audio.chain.low.getFrequencyResponse(freqs, ml, pl);
-        audio.chain.mid.getFrequencyResponse(freqs, mm, pm);
-        audio.chain.high.getFrequencyResponse(freqs, mh, ph);
-        live = true;
-      } catch (e) { live = false; }
+        mags = new Float32Array(n);
+        phases = new Float32Array(n);
+        for (i = 0; i < n; i++) mags[i] = 1;
+        var tmpM = new Float32Array(n), tmpP = new Float32Array(n);
+        var chainBands = audio.chain.bands;
+        for (var bi = 0; bi < chainBands.length; bi++) {
+          chainBands[bi].getFrequencyResponse(freqs, tmpM, tmpP);
+          for (i = 0; i < n; i++) mags[i] *= tmpM[i];
+        }
+      } catch (e) { mags = null; }
     }
     var pts = [];
     for (i = 0; i < n; i++) {
       var db = 0;
-      if (live) {
-        var mag = Math.max(1e-5, ml[i] * mm[i] * mh[i]);
-        db = 20 * Math.log10(mag);
-      }
+      if (mags) db = 20 * Math.log10(Math.max(1e-5, mags[i]));
       db = Math.max(-15, Math.min(15, db));
       pts.push([i / (n - 1) * w, h / 2 - db / 15 * (h / 2 - 5)]);
     }
@@ -1514,8 +1886,7 @@
       var n = 46, pts = [];
       for (var k = 0; k < n; k++) {
         var x = k / (n - 1);
-        var e = (1 - Math.cos(Math.PI * x)) / 2; // equal-power shape
-        var gain = up ? e : 1 - e;
+        var gain = curveShape(x, up);
         pts.push([xFrom + (xTo - xFrom) * x, pad + (h - pad * 2) * (1 - gain)]);
       }
       var fill = g.createLinearGradient(0, pad, 0, h);
@@ -1601,7 +1972,21 @@
       '<div class="scn-band"><label>' + t('lookDim') + '</label><input type="range" min="0" max="85" step="1" data-look="dim"><b data-lookval="dim">' + lookCfg.dim + ' %</b></div>' +
       '<div class="scn-sep"></div>' +
       '<div class="scn-sect"><span>' + t('lookScheme') + '</span><em>' + t('lookSchemeSub') + '</em></div>' +
-      '<div class="scn-schemes">' + chips + '</div>';
+      '<div class="scn-schemes">' + chips + '</div>' +
+      '<div class="scn-sep"></div>' +
+      '<label class="scn-switch"><input type="checkbox" data-toggle="widgets"' + (lookCfg.widgets ? ' checked' : '') + '><span class="scn-switch__ui"><i></i></span>' +
+      '<span class="scn-switch__txt"><b>' + t('widgetsTitle') + '</b><em>' + t('widgetsSub') + '</em></span></label>';
+  }
+
+  function eqBandsMarkup() {
+    var html = '';
+    for (var i = 0; i < EQ_FREQS.length; i++) {
+      html += '<div class="scn-eqband">' +
+        '<b data-eqval="' + i + '">' + (audioCfg.bands[i] > 0 ? '+' : '') + audioCfg.bands[i] + '</b>' +
+        '<input type="range" min="-12" max="12" step="1" data-eq="' + i + '" aria-label="' + EQ_SHORT[i] + ' Hz">' +
+        '<span>' + EQ_SHORT[i] + '</span></div>';
+    }
+    return html;
   }
 
   function settingsMarkup() {
@@ -1617,15 +2002,22 @@
           '<div class="scn-tabpane m-on" data-pane="audio">' +
           '<div class="scn-sect"><span>' + t('eqTitle') + '</span><em>' + t('eqSub') + '</em></div>' +
           '<canvas id="scn-eq-graph" class="scn-graph scn-eq-graph" aria-hidden="true"></canvas>' +
-          '<div class="scn-band"><label>' + t('low') + '</label><input type="range" min="-12" max="12" step="1" data-band="bass"><b data-val="bass">0 ' + t('db') + '</b></div>' +
-          '<div class="scn-band"><label>' + t('mid') + '</label><input type="range" min="-12" max="12" step="1" data-band="mid"><b data-val="mid">0 ' + t('db') + '</b></div>' +
-          '<div class="scn-band"><label>' + t('high') + '</label><input type="range" min="-12" max="12" step="1" data-band="treble"><b data-val="treble">0 ' + t('db') + '</b></div>' +
+          '<div class="scn-eqbands">' + eqBandsMarkup() + '</div>' +
           '<div class="scn-presets">' +
             '<button type="button" data-preset="flat">' + t('flat') + '</button>' +
             '<button type="button" data-preset="bass">' + t('bass') + '</button>' +
             '<button type="button" data-preset="vocal">' + t('vocal') + '</button>' +
             '<button type="button" data-preset="edm">' + t('edm') + '</button>' +
+            '<button type="button" data-preset="nightcore">' + t('presetNightcore') + '</button>' +
+            '<button type="button" data-preset="lofi">' + t('presetLofi') + '</button>' +
+            '<button type="button" data-preset="rock">' + t('presetRock') + '</button>' +
+            '<button type="button" data-preset="club">' + t('presetClub') + '</button>' +
           '</div>' +
+          '<div class="scn-sep"></div>' +
+          '<div class="scn-sect"><span>' + t('playbackTitle') + '</span><em>' + t('playbackSub') + '</em></div>' +
+          '<div class="scn-band"><label>' + t('speedLabel') + '</label><input type="range" min="0.5" max="2" step="0.05" data-play="speed"><b data-playval="speed">1.00×</b></div>' +
+          '<div class="scn-band"><label>' + t('pitchLabel') + '</label><input type="range" min="-12" max="12" step="1" data-play="pitch"><b data-playval="pitch">0</b></div>' +
+          '<p class="scn-hint scn-hint--dim">' + t('pitchHint') + '</p>' +
           '<div class="scn-sep"></div>' +
           '<div class="scn-sect"><span>' + t('fadeTitle') + '</span><em>' + t('fadeSub') + '</em></div>' +
           '<div class="scn-fadebox">' +
@@ -1636,7 +2028,15 @@
           '</div>' +
           '<div class="scn-band scn-band--fade"><label>' + t('fadeOutLabel') + '</label><input type="range" min="0" max="12" step="1" data-band="fadeOut"><b data-val="fadeOut">' + t('off') + '</b></div>' +
           '<div class="scn-band scn-band--fade"><label>' + t('fadeInLabel') + '</label><input type="range" min="0" max="12" step="1" data-band="fadeIn"><b data-val="fadeIn">' + t('off') + '</b></div>' +
+          '<div class="scn-sect scn-sect--tight"><span>' + t('curveTitle') + '</span><em>' + t('curveSub') + '</em></div>' +
+          '<div class="scn-curves">' +
+            '<button type="button" data-curve="equal">' + t('curveEqual') + '</button>' +
+            '<button type="button" data-curve="linear">' + t('curveLinear') + '</button>' +
+            '<button type="button" data-curve="s">' + t('curveS') + '</button>' +
+          '</div>' +
           '<label class="scn-switch"><input type="checkbox" data-toggle="xfade"><span class="scn-switch__ui"><i></i></span><span class="scn-switch__txt"><b>' + t('xfadeLabel') + '</b><em>' + t('xfadeSub') + '</em></span></label>' +
+          '<label class="scn-switch"><input type="checkbox" data-toggle="smart"><span class="scn-switch__ui"><i></i></span><span class="scn-switch__txt"><b>' + t('smartLabel') + '</b><em>' + t('smartSub') + '</em></span></label>' +
+          '<div class="scn-analysis" id="scn-analysis"></div>' +
           '<p class="scn-hint">' + t('hint') + '</p>' +
           '<p class="scn-hint scn-hint--dim">' + t('hint2') + '</p>' +
           '<div class="scn-lang"><span>' + t('langLabel') + '</span>' +
@@ -1673,15 +2073,18 @@
         syncLook();
         return;
       }
-      audioCfg.bass = 0;
-      audioCfg.mid = 0;
-      audioCfg.treble = 0;
+      audioCfg.bands = FLAT_BANDS.slice();
+      audioCfg.speed = 1;
+      audioCfg.pitch = 0;
+      audioCfg.curve = 'equal';
+      audioCfg.smart = false;
       audioCfg.fadeOut = 0;
       audioCfg.fadeIn = 0;
       audioCfg.xfade = true;
       if (xf.active) scnAbortXFade();
       saveAudioCfg();
       applyEq();
+      applyRate();
       audio.fadeOut = false;
       audio.advancing = false;
       setMaster(1, 0.2);
@@ -1701,6 +2104,53 @@
       syncSettings();
     });
 
+    var smart = wrap.querySelector('input[data-toggle="smart"]');
+    if (smart) smart.addEventListener('change', function () {
+      audioCfg.smart = !!smart.checked;
+      saveAudioCfg();
+      drawFadeGraph();
+      syncSettings();
+    });
+
+    var eqs = wrap.querySelectorAll('input[data-eq]');
+    for (var q = 0; q < eqs.length; q++) {
+      (function (inp) {
+        inp.addEventListener('input', function () {
+          var idx = Number(inp.getAttribute('data-eq')) || 0;
+          audioCfg.bands[idx] = clampDb(Number(inp.value) || 0);
+          applyEq();
+          saveAudioCfg();
+          syncSettings();
+        });
+      })(eqs[q]);
+    }
+
+    var plays = wrap.querySelectorAll('input[data-play]');
+    for (var pl = 0; pl < plays.length; pl++) {
+      (function (inp) {
+        inp.addEventListener('input', function () {
+          var name = inp.getAttribute('data-play');
+          if (name === 'speed') audioCfg.speed = clampSpeed(Number(inp.value));
+          else if (name === 'pitch') audioCfg.pitch = clampPitch(Number(inp.value));
+          applyRate();
+          saveAudioCfg();
+          syncSettings();
+        });
+      })(plays[pl]);
+    }
+
+    var curves = wrap.querySelectorAll('[data-curve]');
+    for (var cv = 0; cv < curves.length; cv++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          audioCfg.curve = btn.getAttribute('data-curve');
+          saveAudioCfg();
+          drawFadeGraph();
+          syncSettings();
+        });
+      })(curves[cv]);
+    }
+
     var ranges = wrap.querySelectorAll('input[data-band]');
     for (var r = 0; r < ranges.length; r++) {
       (function (inp) {
@@ -1713,9 +2163,6 @@
               audio.fadeOut = false;
               setMaster(1, 0.2);
             }
-          } else {
-            audioCfg[band] = clampDb(v);
-            applyEq();
           }
           saveAudioCfg();
           syncSettings();
@@ -1728,12 +2175,22 @@
       (function (btn) {
         btn.addEventListener('click', function () {
           var name = btn.getAttribute('data-preset');
-          if (name === 'flat') { audioCfg.bass = 0; audioCfg.mid = 0; audioCfg.treble = 0; }
-          else if (name === 'bass') { audioCfg.bass = 8; audioCfg.mid = 1; audioCfg.treble = -2; }
-          else if (name === 'vocal') { audioCfg.bass = -2; audioCfg.mid = 5; audioCfg.treble = 2; }
-          else if (name === 'edm') { audioCfg.bass = 6; audioCfg.mid = 0; audioCfg.treble = 5; }
-          saveAudioCfg();
+          var map = {
+            flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            bass: [7, 6, 5, 3, 1, 0, -1, 0, 1, 2],
+            vocal: [-2, -1, 0, 1, 3, 4, 4, 3, 1, 0],
+            edm: [5, 4, 2, 0, -1, 1, 2, 4, 5, 4],
+            nightcore: [-1, 0, 1, 2, 2, 1, 2, 4, 6, 7],
+            lofi: [4, 3, 1, -1, -2, -2, -1, 0, -2, -3],
+            rock: [4, 3, 2, 0, -1, 1, 3, 4, 3, 2],
+            club: [5, 4, 3, 2, 0, 0, 1, 3, 4, 4]
+          };
+          audioCfg.bands = (map[name] || map.flat).slice();
+          if (name === 'nightcore') { audioCfg.speed = 1.25; audioCfg.pitch = 4; }
+          else { audioCfg.speed = 1; audioCfg.pitch = 0; }
           applyEq();
+          applyRate();
+          saveAudioCfg();
           syncSettings();
         });
       })(presets[p]);
@@ -1812,6 +2269,13 @@
       })(chips[ch]);
     }
 
+    var wgt = wrap.querySelector('input[data-toggle="widgets"]');
+    if (wgt) wgt.addEventListener('change', function () {
+      lookCfg.widgets = !!wgt.checked;
+      saveLook();
+      postWidgetsSetting();
+    });
+
     var statsPane = wrap.querySelector('.scn-tabpane[data-pane="stats"]');
     if (statsPane) bindStatsScope(statsPane, null);
   }
@@ -1859,8 +2323,384 @@
     else openSettings();
   }
 
+  /* ============================================================
+     IN-APP NAVIGATION — go through the site router so the current
+     track is never recreated (search results, quick jumps).
+     ============================================================ */
+  function scnNavigate(url) {
+    if (!url) return;
+    try {
+      var u = new URL(url, location.href);
+      var path = u.pathname + u.search;
+      var same = u.hostname === 'soundcloud.com' || /\.soundcloud\.com$/i.test(u.hostname);
+      if (!same) { location.href = url; return; }
+      var a = document.querySelector('a[href="' + path.replace(/"/g, '\\"') + '"]');
+      if (a && a.closest('.playbackSoundBadge')) { location.href = url; return; }
+      if (a && !a.closest('.scn-search')) { a.click(); return; }
+      history.pushState({}, '', path);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    } catch (e) {
+      try { location.href = url; } catch (e2) { }
+    }
+  }
+
+  /* ============================================================
+     QUICK SEARCH — Ctrl+K, history and direct jumps to SoundCloud
+     tracks and artists. The search itself uses the site's own API.
+     ============================================================ */
+  var SEARCH_KEY = 'scn-search-v1';
+  var searchSeq = 0, searchTimer = null, searchItems = [], searchSel = -1;
+
+  function searchHistory() {
+    try {
+      var a = JSON.parse(localStorage.getItem(SEARCH_KEY) || '[]');
+      return Array.isArray(a) ? a.slice(0, 8) : [];
+    } catch (e) { return []; }
+  }
+
+  function saveSearchHistory(q) {
+    q = String(q || '').trim();
+    if (!q) return;
+    var list = searchHistory().filter(function (x) { return x.toLowerCase() !== q.toLowerCase(); });
+    list.unshift(q);
+    try { localStorage.setItem(SEARCH_KEY, JSON.stringify(list.slice(0, 8))); } catch (e) { }
+  }
+
+  function searchMarkup() {
+    return '<div class="scn-search__card" role="dialog" aria-modal="true" aria-label="' + t('searchTitle') + '">' +
+      '<div class="scn-search__head">' +
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4.5 4.5"></path></svg>' +
+      '<input id="scn-search-input" type="text" autocomplete="off" spellcheck="false" placeholder="' + t('searchPh') + '">' +
+      '<button type="button" class="scn-settings__x" data-search-close aria-label="' + t('close') + '">×</button></div>' +
+      '<div class="scn-search__body" id="scn-search-body"></div>' +
+      '<div class="scn-search__foot"><span>' + t('searchHint') + '</span></div></div>';
+  }
+
+  function ensureSearch() {
+    if (document.getElementById('scn-search') || !document.body) return;
+    var wrap = document.createElement('div');
+    wrap.id = 'scn-search';
+    wrap.className = 'scn-search';
+    wrap.innerHTML = searchMarkup();
+    document.body.appendChild(wrap);
+    wrap.addEventListener('click', function (e) { if (e.target === wrap) closeSearch(); });
+    var closers = wrap.querySelectorAll('[data-search-close]');
+    for (var i = 0; i < closers.length; i++) closers[i].addEventListener('click', closeSearch);
+    var inp = document.getElementById('scn-search-input');
+    if (inp) {
+      inp.addEventListener('input', function () { searchLater(inp.value); });
+      inp.addEventListener('keydown', searchKeyDown);
+    }
+    var body = document.getElementById('scn-search-body');
+    if (body) body.addEventListener('click', function (e) {
+      var row = e.target.closest ? e.target.closest('[data-url]') : null;
+      if (!row) return;
+      saveSearchHistory(row.getAttribute('data-q') || '');
+      scnNavigate(row.getAttribute('data-url'));
+    });
+  }
+
+  function openSearch() {
+    ensureSearch();
+    var wrap = document.getElementById('scn-search');
+    if (!wrap) return;
+    closeSettings();
+    closeStats();
+    closeLyrics();
+    wrap.classList.add('m-open');
+    document.documentElement.classList.add('scn-search-open');
+    var inp = document.getElementById('scn-search-input');
+    if (inp) { inp.value = ''; setTimeout(function () { try { inp.focus(); } catch (e) { } }, 30); }
+    searchLater('');
+  }
+
+  function closeSearch() {
+    var wrap = document.getElementById('scn-search');
+    if (wrap) wrap.classList.remove('m-open');
+    document.documentElement.classList.remove('scn-search-open');
+    var inp = document.getElementById('scn-search-input');
+    if (inp) inp.blur();
+  }
+
+  function searchLater(q) {
+    if (searchTimer) clearTimeout(searchTimer);
+    searchTimer = setTimeout(function () { runSearch(q); }, q ? 280 : 0);
+  }
+
+  function searchKeyDown(e) {
+    var rows = document.querySelectorAll('#scn-search-body [data-url]');
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!rows.length) return;
+      searchSel += e.key === 'ArrowDown' ? 1 : -1;
+      if (searchSel < 0) searchSel = rows.length - 1;
+      if (searchSel >= rows.length) searchSel = 0;
+      for (var i = 0; i < rows.length; i++) rows[i].classList.toggle('m-sel', i === searchSel);
+      try { rows[searchSel].scrollIntoView({ block: 'nearest' }); } catch (err) { }
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      var q = (e.target.value || '').trim();
+      if (searchSel >= 0 && rows[searchSel]) {
+        saveSearchHistory(q);
+        scnNavigate(rows[searchSel].getAttribute('data-url'));
+        return;
+      }
+      if (q) { saveSearchHistory(q); scnNavigate('https://soundcloud.com/search?q=' + encodeURIComponent(q)); }
+    }
+  }
+
+  function runSearch(q) {
+    var body = document.getElementById('scn-search-body');
+    if (!body) return;
+    q = String(q || '').trim();
+    searchSel = -1;
+    if (!q) { renderSearchHistory(); return; }
+
+    var cid = scnClientId();
+    if (!cid) { renderSearchHistory(); return; }
+    var seq = ++searchSeq;
+    body.innerHTML = '<div class="scn-search__state">…</div>';
+    fetch('https://api-v2.soundcloud.com/search?q=' + encodeURIComponent(q) +
+      '&client_id=' + encodeURIComponent(cid) + '&limit=8&app_locale=en', { credentials: 'omit' })
+      .then(function (r) { if (!r.ok) throw new Error('http-' + r.status); return r.json(); })
+      .then(function (j) {
+        if (seq !== searchSeq) return;
+        searchItems = (j && j.collection) || [];
+        renderSearchResults(q);
+      })
+      .then(null, function () {
+        if (seq !== searchSeq) return;
+        body.innerHTML = '<div class="scn-search__state">' + t('searchEmpty') + '</div>';
+      });
+  }
+
+  function renderSearchHistory() {
+    var body = document.getElementById('scn-search-body');
+    if (!body) return;
+    var hist = searchHistory();
+    if (!hist.length) { body.innerHTML = '<div class="scn-search__state">' + t('searchPh') + '</div>'; return; }
+    var html = '<div class="scn-search__label">' + t('searchHistory') + '</div>';
+    for (var i = 0; i < hist.length; i++) {
+      html += '<button type="button" class="scn-search__hist" data-url="" data-q="' + esc(hist[i]) + '">' +
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>' +
+        esc(hist[i]) + '</button>';
+    }
+    body.innerHTML = html;
+    var btns = body.querySelectorAll('.scn-search__hist');
+    for (var b = 0; b < btns.length; b++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          var q = btn.getAttribute('data-q');
+          var inp = document.getElementById('scn-search-input');
+          if (inp) inp.value = q;
+          searchLater(q);
+        });
+      })(btns[b]);
+    }
+  }
+
+  function renderSearchResults(q) {
+    var body = document.getElementById('scn-search-body');
+    if (!body) return;
+    var tracks = [], people = [];
+    for (var i = 0; i < searchItems.length; i++) {
+      var it = searchItems[i] || {};
+      if (it.kind === 'track' && it.permalink_url) tracks.push(it);
+      else if (it.kind === 'user' && it.permalink_url) people.push(it);
+    }
+    if (!tracks.length && !people.length) {
+      body.innerHTML = '<div class="scn-search__state">' + t('searchEmpty') + '</div>';
+      return;
+    }
+    var html = '';
+    function row(url, art, title, sub, badge) {
+      return '<button type="button" class="scn-search__row" data-url="' + esc(url) + '" data-q="' + esc(q) + '">' +
+        '<img class="scn-search__art" alt=""' + (art ? ' src="' + esc(art) + '"' : '') + '>' +
+        '<span class="scn-search__txt"><b>' + esc(title) + '</b><em>' + esc(sub) + '</em></span>' +
+        (badge ? '<span class="scn-search__dur">' + badge + '</span>' : '') + '</button>';
+    }
+    if (tracks.length) {
+      html += '<div class="scn-search__label">' + t('searchTracks') + '</div>';
+      for (var tr = 0; tr < tracks.length; tr++) {
+        var t0 = tracks[tr];
+        var art = bigArt(t0.artwork_url || (t0.user && t0.user.avatar_url) || '', 't200x200');
+        var dur = t0.duration ? fmtClock(t0.duration / 1000) : '';
+        html += row(t0.permalink_url, art, t0.title || '', (t0.user && t0.user.username) || '', dur);
+      }
+    }
+    if (people.length) {
+      html += '<div class="scn-search__label">' + t('searchPeople') + '</div>';
+      for (var p0 = 0; p0 < people.length; p0++) {
+        var u0 = people[p0];
+        html += row(u0.permalink_url, bigArt(u0.avatar_url || '', 't200x200'), u0.username || '', '', '');
+      }
+    }
+    body.innerHTML = html;
+  }
+
+  function fmtClock(sec) {
+    sec = Math.max(0, Math.round(Number(sec) || 0));
+    var m = Math.floor(sec / 60), s = sec % 60;
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  /* ============================================================
+     DYNAMIC ISLAND — the host shrinks the window to a small
+     always-on-top pill; the page swaps to a compact player that
+     keeps the same audio document alive.
+     ============================================================ */
+  var ISLAND_ICONS = {
+    prev: '<svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5 10 12l10 7z"/></svg>',
+    next: '<svg viewBox="0 0 24 24"><path d="M18 5h-2v14h2zM4 5l10 7-10 7z"/></svg>',
+    play: '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>',
+    pause: '<svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>',
+    expand: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 15v5h-5M20 9V4h-5M4 15v5h5"/></svg>',
+    min: '<svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg>'
+  };
+
+  function islandMarkup() {
+    return '<div class="scn-island__card">' +
+      '<div class="scn-island__drag" data-island-drag>' +
+      '<i class="scn-island__art" id="scn-island-art"></i>' +
+      '<div class="scn-island__txt"><span class="scn-island__live"><i></i><b>' + t('islandLive') + '</b></span>' +
+      '<strong id="scn-island-title">—</strong><em id="scn-island-artist"></em>' +
+      '<div class="scn-island__track"><i id="scn-island-fill"></i></div></div></div>' +
+      '<div class="scn-island__side">' +
+      '<button type="button" data-island-expand title="' + t('islandExpand') + '">' + ISLAND_ICONS.expand + '</button>' +
+      '<button type="button" data-island-min title="' + t('islandHide') + '">' + ISLAND_ICONS.min + '</button>' +
+      '</div>' +
+      '<div class="scn-island__ctl">' +
+      '<button type="button" data-island-prev aria-label="prev">' + ISLAND_ICONS.prev + '</button>' +
+      '<button type="button" class="scn-island__play" data-island-play aria-label="play">' + ISLAND_ICONS.play + '</button>' +
+      '<button type="button" data-island-next aria-label="next">' + ISLAND_ICONS.next + '</button>' +
+      '<span class="scn-island__time" id="scn-island-time">0:00</span>' +
+      '</div></div>';
+  }
+
+  function ensureIsland() {
+    if (document.getElementById('scn-island') || !document.body) return;
+    var wrap = document.createElement('div');
+    wrap.id = 'scn-island';
+    wrap.className = 'scn-island';
+    wrap.innerHTML = islandMarkup();
+    document.body.appendChild(wrap);
+    wrap.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('button') : null;
+      if (!b) return;
+      if (b.hasAttribute('data-island-expand')) post('scnisland|0');
+      else if (b.hasAttribute('data-island-min')) post('scnislandmin|');
+      else if (b.hasAttribute('data-island-play')) {
+        var pl = document.querySelector('.playControls__play');
+        if (pl) pl.click();
+      } else if (b.hasAttribute('data-island-prev')) {
+        var pv = document.querySelector('.playControls__prev');
+        if (pv) pv.click();
+      } else if (b.hasAttribute('data-island-next')) {
+        var nx = document.querySelector('.playControls__next');
+        if (nx) nx.click();
+      }
+    });
+    var drag = wrap.querySelector('[data-island-drag]');
+    if (drag) drag.addEventListener('mousedown', function (e) {
+      if (e.button !== 0) return;
+      if (e.target.closest && e.target.closest('button')) return;
+      e.preventDefault();
+      post('scnislanddrag|');
+    });
+  }
+
+  function setIsland(on) {
+    ensureIsland();
+    var root = document.documentElement;
+    if (!root) return;
+    root.classList.toggle('scn-island', !!on);
+    var wrap = document.getElementById('scn-island');
+    if (wrap) {
+      // the site's own styles occasionally win over the adopted sheet on the
+      // island wrapper, so pin the geometry inline as well
+      wrap.style.position = 'fixed';
+      wrap.style.left = '0';
+      wrap.style.top = '0';
+      wrap.style.right = '0';
+      wrap.style.bottom = '0';
+      wrap.style.zIndex = '2147483004';
+      wrap.style.display = on ? 'block' : 'none';
+    }
+    if (on) updateIsland();
+  }
+
+  function updateIsland() {
+    if (!document.documentElement.classList.contains('scn-island')) return;
+    var b = badge();
+    var art = bigArt(b.art || mediaArt(), 't200x200');
+    var artEl = document.getElementById('scn-island-art');
+    if (artEl) artEl.style.backgroundImage = art ? 'url("' + art + '")' : '';
+    var tt = document.getElementById('scn-island-title');
+    var ar = document.getElementById('scn-island-artist');
+    if (tt) tt.textContent = b.title || 'SoundCloud Neon';
+    if (ar) ar.textContent = b.artist || '';
+    var p = progress();
+    var fill = document.getElementById('scn-island-fill');
+    var tm = document.getElementById('scn-island-time');
+    if (fill) fill.style.width = p && p.max > 0 ? Math.max(0, Math.min(100, p.now / p.max * 100)) + '%' : '0%';
+    if (tm) tm.textContent = p ? fmtClock(p.now) + ' / ' + fmtClock(p.max) : '0:00';
+    var play = document.querySelector('#scn-island [data-island-play]');
+    if (play) play.innerHTML = isPlaying() ? ISLAND_ICONS.pause : ISLAND_ICONS.play;
+  }
+
+  /* ============================================================
+     DESKTOP WIDGETS — the page forwards a compact snapshot (title,
+     artwork URL, progress, today's stats) to the host-side widget.
+     ============================================================ */
+  var widgetLast = 0;
+  function postWidgets() {
+    var now = Date.now();
+    if (now - widgetLast < 1800) return;
+    widgetLast = now;
+    try {
+      var b = badge();
+      if (!b.title) return;
+      var p = progress();
+      var day = stats.days[dateKey(new Date())] || {};
+      var art = bigArt(b.art || mediaArt(), 't200x200');
+      post('scnwidget|' + JSON.stringify({
+        title: b.title, artist: b.artist, art: art, playing: isPlaying(),
+        pos: p ? p.now : 0, dur: p ? p.max : 0,
+        minutes: Math.round((day.t || 0) / 60), plays: day.p || 0
+      }));
+    } catch (e) { }
+  }
+
+  window.__SCN_OPEN_STATS__ = function () { openStats(); };
+  window.__SCN_OPEN_LOOK__ = function () {
+    openSettings();
+    var wrap = document.getElementById('scn-settings');
+    var btn = wrap ? wrap.querySelector('[data-tab="look"]') : null;
+    if (btn) btn.click();
+  };
+  window.__SCN_SEARCH__ = function () { openSearch(); };
+  window.__SCN_ISLAND__ = function (on) { setIsland(on); };
+  window.__SCN_NAVIGATE__ = scnNavigate;
+  window.__SCN_TEST_LYRICS__ = function (o) { try { renderLyrics(o); } catch (e) { } };
+  window.__SCN_USER_VOLUME__ = userVolume;
+
   window.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'k' || e.key === 'K' || e.keyCode === 75)) {
+      e.preventDefault();
+      var sw0 = document.getElementById('scn-search');
+      if (sw0 && sw0.classList.contains('m-open')) closeSearch();
+      else openSearch();
+      return;
+    }
     if (e.key !== 'Escape' && e.keyCode !== 27) return;
+    var srch = document.getElementById('scn-search');
+    if (srch && srch.classList.contains('m-open')) {
+      closeSearch();
+      e.stopPropagation();
+      return;
+    }
     var lyw = document.getElementById('scn-lyrics');
     if (lyw && lyw.classList.contains('m-open')) {
       closeLyrics();
@@ -2024,6 +2864,7 @@
 
     var payload = 'state|' + clean(title) + '|' + clean(artist) + '|' + (art ? '1' : '0') + '|' + (playing ? '1' : '0');
     if (payload !== lastSent) { lastSent = payload; post(payload); }
+    postWidgets();
   }
 
   function clean(s) { return (s || '').replace(/[|\r\n\t]+/g, ' ').slice(0, 140); }
@@ -2502,13 +3343,19 @@
     if (src) { src.style.display = 'none'; src.setAttribute('href', '#'); }
 
     lyrSeq++;
-    lyrMeta = { id: lyrSeq, title: title, artist: artist };
+    lyrMeta = { id: lyrSeq, title: title, artist: artist, duration: 0 };
+    try {
+      var nm0 = nativeMedia();
+      if (nm0 && isFinite(nm0.duration)) lyrMeta.duration = Math.round(nm0.duration);
+    } catch (e) { }
     wrap.classList.add('m-open');
     document.documentElement.classList.add('scn-lyrics-open');
 
     try {
       if (window.chrome && chrome.webview && chrome.webview.postMessage) {
-        chrome.webview.postMessage('scnlyrics|' + JSON.stringify({ id: lyrSeq, artist: artist, title: title }));
+        chrome.webview.postMessage('scnlyrics|' + JSON.stringify({
+          id: lyrSeq, artist: artist, title: title, duration: lyrMeta.duration
+        }));
         return;
       }
     } catch (e) { }
@@ -2519,6 +3366,73 @@
     var wrap = document.getElementById('scn-lyrics');
     if (wrap) wrap.classList.remove('m-open');
     document.documentElement.classList.remove('scn-lyrics-open');
+    stopLyricsSync();
+  }
+
+  /* LRC lines: [mm:ss.xx] text. Genius only has plain text, LRCLIB usually
+     ships timings, so the overlay switches to a karaoke-style list when they
+     are available and stays a readable sheet otherwise. */
+  var lyrSync = { lines: [], idx: -1, timer: null, offset: 0 };
+
+  function parseLrc(src) {
+    var out = [];
+    if (!src) return out;
+    var rows = String(src).split(/\r?\n/);
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      var m = /\[(\d{1,2}):(\d{1,2}(?:[.,]\d+)?)\]/g;
+      var times = [];
+      var mm;
+      while ((mm = m.exec(row))) times.push(Number(mm[1]) * 60 + Number(String(mm[2]).replace(',', '.')));
+      var text = row.replace(/\[[^\]]*\]/g, '').trim();
+      if (!times.length || !text) continue;
+      for (var j = 0; j < times.length; j++) out.push({ t: times[j], text: text });
+    }
+    out.sort(function (a, b) { return a.t - b.t; });
+    return out;
+  }
+
+  function stopLyricsSync() {
+    if (lyrSync.timer) { clearInterval(lyrSync.timer); lyrSync.timer = null; }
+    lyrSync.lines = [];
+    lyrSync.idx = -1;
+  }
+
+  function startLyricsSync() {
+    stopLyricsTimersOnly();
+    lyrSync.timer = setInterval(tickLyricsSync, 250);
+    tickLyricsSync();
+  }
+
+  function stopLyricsTimersOnly() {
+    if (lyrSync.timer) { clearInterval(lyrSync.timer); lyrSync.timer = null; }
+  }
+
+  function tickLyricsSync() {
+    if (!lyrSync.lines.length) return;
+    var wrap = document.getElementById('scn-lyrics');
+    if (!wrap || !wrap.classList.contains('m-open')) { stopLyricsTimersOnly(); return; }
+    var el = nativeMedia();
+    var now = (el && isFinite(el.currentTime) ? el.currentTime : 0) + lyrSync.offset;
+    var idx = -1;
+    for (var i = 0; i < lyrSync.lines.length; i++) {
+      if (lyrSync.lines[i].t <= now + 0.12) idx = i;
+      else break;
+    }
+    if (idx === lyrSync.idx) return;
+    lyrSync.idx = idx;
+    var nodes = document.querySelectorAll('#scn-lyrics-body .scn-lyric');
+    for (var n = 0; n < nodes.length; n++) nodes[n].classList.toggle('m-on', n === idx);
+    if (idx >= 0 && nodes[idx]) {
+      var host = document.getElementById('scn-lyrics-body');
+      try {
+        if (host) {
+          var hr = host.getBoundingClientRect(), nr = nodes[idx].getBoundingClientRect();
+          var delta = (nr.top - hr.top) + host.scrollTop - (host.clientHeight - nr.height) / 2;
+          host.scrollTo({ top: Math.max(0, delta), behavior: 'smooth' });
+        }
+      } catch (e) { }
+    }
   }
 
   function renderLyrics(res) {
@@ -2526,17 +3440,46 @@
     if (res.id && lyrMeta.id && Number(res.id) !== lyrMeta.id) return;
     var body = document.getElementById('scn-lyrics-body');
     if (!body) return;
+    stopLyricsSync();
 
-    if (res.ok && res.text) {
-      body.innerHTML = '';
-      var pre = document.createElement('div');
-      pre.className = 'scn-lyrics__text';
-      pre.textContent = String(res.text);
-      body.appendChild(pre);
-      var src = document.getElementById('scn-lyrics-src');
-      if (src && res.url) {
-        src.style.display = '';
-        src.setAttribute('href', String(res.url));
+    var src = document.getElementById('scn-lyrics-src');
+    if (res.ok && (res.text || res.lrc)) {
+      var lines = parseLrc(res.lrc || '');
+      if (lines.length) {
+        lyrSync.lines = lines;
+        lyrSync.idx = -2;
+        body.innerHTML = '';
+        var list = document.createElement('div');
+        list.className = 'scn-lyrics__sync';
+        for (var i = 0; i < lines.length; i++) {
+          (function (line, n) {
+            var p = document.createElement('p');
+            p.className = 'scn-lyric';
+            p.textContent = line.text;
+            p.addEventListener('click', function () {
+              var el = nativeMedia();
+              if (el) { try { el.currentTime = Math.max(0, line.t - lyrSync.offset); } catch (e) { } }
+            });
+            list.appendChild(p);
+          })(lines[i], i);
+        }
+        body.appendChild(list);
+        var badge = document.createElement('div');
+        badge.className = 'scn-lyrics__badge';
+        badge.textContent = 'LRC · ' + (res.source === 'lrclib' ? 'LRCLIB' : 'Genius');
+        body.appendChild(badge);
+        startLyricsSync();
+      } else {
+        body.innerHTML = '';
+        var pre = document.createElement('div');
+        pre.className = 'scn-lyrics__text';
+        pre.textContent = String(res.text || '');
+        body.appendChild(pre);
+      }
+      if (src) {
+        if (res.url) { src.style.display = ''; src.setAttribute('href', String(res.url)); }
+        else { src.style.display = 'none'; }
+        src.textContent = (res.source === 'lrclib' ? 'LRCLIB' : 'Genius') + ' ↗';
       }
       return;
     }
@@ -2551,10 +3494,27 @@
     if (window.chrome && chrome.webview && chrome.webview.addEventListener) {
       chrome.webview.addEventListener('message', function (e) {
         var d = e && e.data;
-        if (typeof d !== 'string' || d.indexOf('scnlyrics|') !== 0) return;
-        var payload = null;
-        try { payload = JSON.parse(d.slice('scnlyrics|'.length)); } catch (err) { return; }
-        renderLyrics(payload);
+        if (typeof d !== 'string') return;
+        if (d.indexOf('scnlyrics|') === 0) {
+          var payload = null;
+          try { payload = JSON.parse(d.slice('scnlyrics|'.length)); } catch (err) { return; }
+          renderLyrics(payload);
+          return;
+        }
+        if (d.indexOf('scnisland|') === 0) {
+          setIsland(d.slice('scnisland|'.length) === '1');
+          return;
+        }
+        if (d.indexOf('scncmd|') === 0) {
+          var cmd = d.slice('scncmd|'.length);
+          if (cmd === 'playpause') { var pl = document.querySelector('.playControls__play'); if (pl) pl.click(); }
+          else if (cmd === 'next') { var nx = document.querySelector('.playControls__next'); if (nx) nx.click(); }
+          else if (cmd === 'prev') { var pv = document.querySelector('.playControls__prev'); if (pv) pv.click(); }
+          else if (cmd === 'search') openSearch();
+          else if (cmd === 'stats') openStats();
+          else if (cmd === 'widgetsoff') { lookCfg.widgets = false; saveLook(); syncLook(); }
+          return;
+        }
       });
     }
   } catch (e) { }
@@ -2594,6 +3554,7 @@
       updateFullState();
       upscalePlayerArt();
       updateState();
+      updateIsland();
       if (location.href !== lastHref) {
         var first = !lastHref;
         lastHref = location.href;
